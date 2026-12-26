@@ -365,6 +365,9 @@ async function resolveCorpora(
   args,
   { projectOnly = false, allowBundleOverride = true, allowMultiple = false } = {},
 ) {
+  // takeOptions preserves order within each kind, but search ties depend on
+  // the original interleaving of built-ins and links.
+  const selectorOrder = args.filter((arg) => arg === "--corpus-context" || arg === "--linked-corpus-name");
   const corpusContexts = takeOptions(args, "--corpus-context");
   const corpusLinkNames = takeOptions(args, "--linked-corpus-name");
   const corpusReadSet = takeOption(args, "--corpus-read-set");
@@ -437,15 +440,18 @@ async function resolveCorpora(
   const projectContext = corpusContexts.includes("project") || corpusLinkNames.length
     ? await resolveProject({ projectRoot: projectRootPath })
     : undefined;
+  const links = corpusLinkNames.length ? await resolveCorpusLinks(projectContext, corpusLinkNames) : [];
   const descriptors = [];
-  for (const corpusContext of corpusContexts) {
+  for (const selector of selectorOrder) {
+    if (selector === "--linked-corpus-name") {
+      descriptors.push(links.shift());
+      continue;
+    }
+    const corpusContext = corpusContexts.shift();
     descriptors.push({
       corpusContext,
       context: corpusContext === "project" ? projectContext : await resolveGlobal(),
     });
-  }
-  if (corpusLinkNames.length) {
-    descriptors.push(...await resolveCorpusLinks(projectContext, corpusLinkNames));
   }
   const bundlePaths = descriptors.map((descriptor) => descriptor.context.bundle);
   if (new Set(bundlePaths).size !== bundlePaths.length) {
@@ -545,24 +551,29 @@ function printScanIssues(result) {
   }
 }
 
+function printConceptRow(item) {
+  const fields = [corpusLabel(item), item.id, item.type, item.title];
+  if (item.score !== undefined) fields.push(`${item.description} [${item.score}]`);
+  // Multiline metadata must not look like a row from another corpus.
+  console.log(fields.map((value) => /[\t\r\n]/.test(value) ? JSON.stringify(value) : value).join("\t"));
+}
+
 function printText(result, operation) {
   if (operation === "concepts.read") {
     process.stdout.write(result.text);
+    console.error(`Corpus: ${corpusLabel(result)}`);
     console.error(`SHA-256: ${result.hash}`);
     return;
   }
   if (operation === "concepts.search") {
     printScanIssues(result);
     if (!result.results.length) console.log("No matching concepts.");
-    for (const item of result.results) {
-      const context = item.corpusContext ? `${item.corpusContext}\t` : "";
-      console.log(`${context}${item.id}\t${item.type}\t${item.title}\t${item.description} [${item.score}]`);
-    }
+    for (const item of result.results) printConceptRow(item);
     return;
   }
   if (operation === "concepts.list") {
     printScanIssues(result);
-    for (const item of result.concepts) console.log(`${item.id}\t${item.type}\t${item.title}`);
+    for (const item of result.concepts) printConceptRow(item);
     return;
   }
   if (operation === "corpus.locate") {
@@ -590,7 +601,7 @@ function printText(result, operation) {
         for (const suggestion of result.gitignoreSuggestions) console.log(suggestion);
       }
       console.log("Optional: run /engram wire to add the project reminder; this does not enable automatic memory.");
-    } else {
+    } else if (result.corpusContext === "global") {
       console.log("Global memory remains explicit; initialization enables no automatic inference or fallback.");
     }
     return;
