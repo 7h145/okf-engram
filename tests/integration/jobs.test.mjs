@@ -1290,6 +1290,122 @@ test("tidy previews and removes completed plus structurally invalid private job 
   assert.equal(result.code, 0, result.stderr);
 });
 
+test("moving a project protects queued and completed jobs without rebinding them", async (t) => {
+  const root = await project(t);
+  const options = ["--corpus-context", "project", "--project-root-path"];
+  const queued = parse(await enqueue(root));
+  const completed = parse(await enqueue(root, ["--ingest-instruction", "Complete before moving."]));
+  const fake = await fakePi(t, reportOnlyWorker);
+  const log = path.join(root, "invocations");
+  const ran = await run(["jobs", "run", "--job-id", completed.jobId, ...options, root], {
+    env: { ...fake.env, WORKER_INVOCATIONS: log },
+  });
+  assert.equal(ran.code, 0, ran.stderr);
+  assert.equal(parse(ran).processed[0].state, "completed");
+
+  // Keep the original v2 records intact, including their recorded absolute paths.
+  const paths = [
+    path.join(queued.jobDirectoryPath, "capsule.json"),
+    path.join(queued.jobDirectoryPath, "state.json"),
+    path.join(completed.jobDirectoryPath, "capsule.json"),
+    path.join(completed.jobDirectoryPath, "state.json"),
+    path.join(completed.jobDirectoryPath, "result.json"),
+  ];
+  const original = await Promise.all(paths.map((file) => fs.readFile(file, "utf8")));
+  assert.ok(original.every((record) => JSON.parse(record).version === 2));
+  const moved = `${root}-moved`;
+  await fs.rename(root, moved);
+  t.after(() => fs.rm(moved, { recursive: true, force: true }));
+  const jobs = (...args) => run(["jobs", ...args, ...options, moved], { env: fake.env });
+  const ids = [queued.jobId, completed.jobId];
+  const listed = parse(await jobs("list"));
+  assert.deepEqual(listed.jobs, []);
+  assert.deepEqual(listed.issues.map((issue) => issue.jobId).sort(), [...ids].sort());
+  assert.ok(listed.issues.every((issue) => issue.code === "job-location-mismatch"));
+  assert.match((await jobs("list", "--output-format", "text")).stdout, /job-location-mismatch/);
+  for (const args of [
+    ["show", "--summary", "--job-id", queued.jobId],
+    ["run", "--job-id", queued.jobId],
+    ["clean", "--job-id", completed.jobId, "--confirm-job-state-deletion"],
+    ["discard-invalid", "--job-id", queued.jobId, "--confirm-invalid-job-deletion"],
+  ]) {
+    const rejected = await jobs(...args);
+    assert.equal(rejected.code, 4, rejected.stderr);
+    const error = JSON.parse(rejected.stderr);
+    assert.equal(error.error, "VALIDATION_ERROR");
+    assert.equal(error.details.reason, "location-mismatch");
+    assert.match(error.message, /restore the original paths/i);
+  }
+
+  const invalid = parse(await enqueue(moved));
+  await fs.writeFile(path.join(invalid.jobDirectoryPath, "state.json"), "{}");
+  for (const flags of [[], ["--confirm-private-job-metadata-deletion"]]) {
+    const tidy = parse(await jobs("tidy", ...flags));
+    assert.deepEqual(tidy.protectedJobs.map((job) => job.jobId).sort(), [...ids].sort());
+    assert.ok(tidy.protectedJobs.every((job) => job.reason === "location-mismatch"));
+    assert.equal(tidy.totals.candidateJobs, 1);
+    assert.deepEqual(tidy.candidates.invalid.map((job) => job.jobId), [invalid.jobId]);
+  }
+  await assert.rejects(fs.stat(invalid.jobDirectoryPath), { code: "ENOENT" });
+
+  const fresh = parse(await enqueue(moved));
+  const drained = await run(["jobs", "run-all-queued", "--confirm-run-all-queued", ...options, moved], {
+    env: { ...fake.env, WORKER_INVOCATIONS: path.join(moved, "invocations") },
+  });
+  assert.equal(drained.code, 0, drained.stderr);
+  assert.deepEqual(parse(drained).processed.map((job) => job.jobId), [fresh.jobId]);
+  assert.deepEqual(parse(drained).issues, listed.issues);
+  assert.equal(parse(drained).remaining, 0);
+  await fs.rename(moved, root);
+  assert.equal(await fs.readFile(log, "utf8"), `${completed.jobId}\n${fresh.jobId}\n`);
+  assert.deepEqual(await Promise.all(paths.map((file) => fs.readFile(file, "utf8"))), original);
+  const restored = parse(await run(["jobs", "list", ...options, root]));
+  assert.deepEqual(restored.jobs.map((job) => job.state), ["queued", "completed"]);
+  assert.deepEqual(restored.issues.map((issue) => issue.jobId), [fresh.jobId]);
+});
+
+test("queue draining skips broken and unsafe records, reporting each once", async (t) => {
+  const root = await project(t);
+  const malformed = parse(await enqueue(root));
+  const missing = parse(await enqueue(root, ["--ingest-instruction", "Missing state."]));
+  const unsafe = parse(await enqueue(root, ["--ingest-instruction", "Unsafe state."]));
+  const unordered = parse(await enqueue(root, ["--ingest-instruction", "Invalid queue timestamp."]));
+  const interrupted = parse(await enqueue(root, ["--ingest-instruction", "Broken recovery baseline."]));
+  const fresh = parse(await enqueue(root, ["--ingest-instruction", "Run this job."]));
+  await fs.writeFile(path.join(malformed.jobDirectoryPath, "capsule.json"), "PRIVATE_INVALID_JSON");
+  await fs.rm(path.join(missing.jobDirectoryPath, "state.json"));
+  const symlink = path.join(unsafe.jobDirectoryPath, "state.json");
+  await fs.rm(symlink);
+  await fs.symlink(path.join(fresh.jobDirectoryPath, "state.json"), symlink);
+  const capsulePath = path.join(unordered.jobDirectoryPath, "capsule.json");
+  const capsule = JSON.parse(await fs.readFile(capsulePath, "utf8"));
+  delete capsule.createdAt;
+  await fs.writeFile(capsulePath, JSON.stringify(capsule));
+  const statePath = path.join(interrupted.jobDirectoryPath, "state.json");
+  const state = JSON.parse(await fs.readFile(statePath, "utf8"));
+  await fs.writeFile(statePath, JSON.stringify({ ...state, state: "running", beforeSnapshot: {} }));
+
+  const fake = await fakePi(t, reportOnlyWorker);
+  const log = path.join(root, "invocations");
+  const result = await run([
+    "jobs", "run-all-queued", "--confirm-run-all-queued", "--corpus-context", "project", "--project-root-path", root,
+  ], { env: { ...fake.env, WORKER_INVOCATIONS: log } });
+  assert.equal(result.code, 0, result.stderr);
+  const drained = parse(result);
+  assert.deepEqual(drained.processed.map((job) => job.state), ["completed"]);
+  assert.equal(await fs.readFile(log, "utf8"), `${fresh.jobId}\n`);
+  assert.equal(drained.issues.length, 5);
+  assert.deepEqual(Object.fromEntries(drained.issues.map((issue) => [issue.jobId, issue.code])), {
+    [malformed.jobId]: "VALIDATION_ERROR",
+    [missing.jobId]: "NOT_FOUND",
+    [unsafe.jobId]: "UNSAFE_PATH",
+    [unordered.jobId]: "VALIDATION_ERROR",
+    [interrupted.jobId]: "VALIDATION_ERROR",
+  });
+  assert.doesNotMatch(result.stdout, /PRIVATE_INVALID_JSON/);
+  assert.ok((await fs.lstat(symlink)).isSymbolicLink());
+});
+
 test("M3a immutable capsules are integrity-checked and bound to their canonical project", async (t) => {
   const root = await project(t);
   const queued = parse(await enqueue(root));

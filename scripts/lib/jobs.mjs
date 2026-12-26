@@ -9,7 +9,7 @@ import lockfile from "proper-lockfile";
 import { atomicWrite, pathExists } from "./io.mjs";
 import { sha256 } from "./hash.mjs";
 import { digestResource } from "./sources.mjs";
-import { errors } from "./errors.mjs";
+import { EngramError, errors } from "./errors.mjs";
 import { requireInitialized } from "./project.mjs";
 import { validateCorpus } from "./bundle.mjs";
 import { validateConceptId } from "./paths.mjs";
@@ -87,6 +87,10 @@ function validateJobId(jobId) {
 
 function now() {
   return new Date().toISOString();
+}
+
+function jobTimestamp(value) {
+  return typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value) ? value : undefined;
 }
 
 async function rejectSymlink(target, label) {
@@ -184,6 +188,7 @@ function batchMetadataIsValid(batch) {
   return (
     batch === undefined ||
     (batch &&
+      typeof batch.batchId === "string" &&
       BATCH_ID_RE.test(batch.batchId) &&
       Number.isInteger(batch.part) &&
       Number.isInteger(batch.total) &&
@@ -194,6 +199,7 @@ function batchMetadataIsValid(batch) {
 }
 
 function validateState(value, jobId) {
+  const baseline = value?.beforeSnapshot;
   if (
     !value ||
     value.version !== JOB_RECORD_VERSION ||
@@ -201,7 +207,9 @@ function validateState(value, jobId) {
     !STATES.has(value.state) ||
     !Number.isInteger(value.attempt) ||
     value.attempt < 1 ||
-    !batchMetadataIsValid(value.batch)
+    !batchMetadataIsValid(value.batch) ||
+    (value.state === "running" && baseline !== undefined &&
+      (!baseline?.files || typeof baseline.files !== "object" || Array.isArray(baseline.files)))
   ) {
     throw errors.validation(`Invalid state record for job ${jobId}`);
   }
@@ -243,8 +251,13 @@ function validateCapsule(value, jobId, context) {
     !/^sha256:[0-9a-f]{64}$/.test(value.inputHash) ||
     !/^sha256:[0-9a-f]{64}$/.test(value.requestHash) ||
     value.corpus?.context !== "project" ||
-    value.corpus?.projectRootPath !== context.projectRoot ||
-    value.corpus?.bundlePath !== context.bundle ||
+    typeof value.corpus.projectRootPath !== "string" ||
+    !value.corpus.projectRootPath ||
+    typeof value.corpus.bundlePath !== "string" ||
+    !value.corpus.bundlePath ||
+    !jobTimestamp(value.createdAt) ||
+    !value.worker ||
+    typeof value.worker !== "object" ||
     !snapshotIsValid(value.bundleSnapshot) ||
     !Number.isInteger(value.limits?.maxEventBytes) ||
     value.limits.maxEventBytes < MIN_EVENT_BYTES ||
@@ -318,6 +331,15 @@ function validateCapsule(value, jobId, context) {
   delete immutable.inputHash;
   if (inputHash(immutable) !== value.inputHash)
     throw errors.validation(`Capsule integrity check failed for job ${jobId}`);
+
+  // Check integrity against the recorded paths first. Moving the project does
+  // not corrupt a capsule or authorize running it against another bundle.
+  if (value.corpus.projectRootPath !== context.projectRoot || value.corpus.bundlePath !== context.bundle) {
+    throw errors.validation(
+      `Job ${jobId} belongs to a different project or bundle location. Restore the original paths or reconcile the job manually.`,
+      { reason: "location-mismatch" },
+    );
+  }
   return value;
 }
 
@@ -378,7 +400,7 @@ async function readJob(context, jobId) {
   );
   const state = validateState(await readJsonFile(path.join(directory, "state.json"), "job state"), jobId);
   let result = await readJsonFile(path.join(directory, "result.json"), "job result", { optional: true });
-  if (result) result = validateResult(result, jobId, capsule.kind);
+  if (result !== undefined) result = validateResult(result, jobId, capsule.kind);
   if (TERMINAL_STATES.has(state.state) && (result?.state !== state.state || result.attempt !== state.attempt)) {
     throw errors.validation(`Terminal state/result mismatch for job ${jobId}`);
   }
@@ -387,6 +409,14 @@ async function readJob(context, jobId) {
   const priorResult = result && result.attempt < state.attempt ? result : undefined;
   if (priorResult) result = undefined;
   return { directory, capsule, state, result, priorResult };
+}
+
+function jobReadIssue(jobId, error) {
+  return {
+    jobId,
+    code: error.details?.reason === "location-mismatch" ? "job-location-mismatch" : (error.code ?? "job-read"),
+    message: error instanceof EngramError ? error.message : "Unable to read private job metadata",
+  };
 }
 
 async function listJobIds(context) {
@@ -1057,10 +1087,6 @@ const SUMMARY_REASONS = new Set([
   "worker-unavailable",
 ]);
 
-function summaryTimestamp(value) {
-  return typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value) ? value : undefined;
-}
-
 function stateSummary(job, stale = false) {
   return {
     jobId: job.capsule.jobId,
@@ -1073,8 +1099,8 @@ function stateSummary(job, stale = false) {
     batchSize: job.state.batch?.total,
     sourceCount: job.capsule.kind === "artifact-ingest" ? job.capsule.request.resources.length : undefined,
     attempt: job.state.attempt,
-    createdAt: summaryTimestamp(job.capsule.createdAt),
-    updatedAt: summaryTimestamp(job.state.updatedAt),
+    createdAt: job.capsule.createdAt,
+    updatedAt: jobTimestamp(job.state.updatedAt),
     stale,
     result: job.result
       ? {
@@ -1082,15 +1108,36 @@ function stateSummary(job, stale = false) {
           changes: job.result.changes.length,
           reason: SUMMARY_REASONS.has(job.result.reason) ? job.result.reason : undefined,
           candidateStatus: job.capsule.kind === "inferred-memory" ? job.result.candidate.status : undefined,
-          finishedAt: summaryTimestamp(job.result.finishedAt),
+          finishedAt: jobTimestamp(job.result.finishedAt),
         }
       : undefined,
   };
 }
 
 function stateLooksStale(state) {
-  if (state.state !== "running" || !state.heartbeatAt) return false;
+  if (state.state !== "running" || typeof state.heartbeatAt !== "string") return false;
   return Date.now() - Date.parse(state.heartbeatAt) > 15_000;
+}
+
+async function orderedJobSummaries(context, processedIds) {
+  const { ids, issues } = await listJobIds(context);
+  const jobs = [];
+  for (const id of ids) {
+    if (processedIds?.has(id)) continue;
+    try {
+      const job = await readJob(context, id);
+      jobs.push(stateSummary(job, stateLooksStale(job.state)));
+    } catch (error) {
+      issues.push(jobReadIssue(id, error));
+    }
+  }
+  jobs.sort(
+    (a, b) =>
+      a.createdAt.localeCompare(b.createdAt) ||
+      (a.batchPart ?? 0) - (b.batchPart ?? 0) ||
+      a.jobId.localeCompare(b.jobId),
+  );
+  return { jobs, issues };
 }
 
 export async function inspectJobs(context, jobId, options = {}) {
@@ -1102,23 +1149,7 @@ export async function inspectJobs(context, jobId, options = {}) {
     const stale = stateLooksStale(job.state);
     return { job: options.summary ? stateSummary(job, stale) : { ...job, stale }, issues: [] };
   }
-  const listed = await listJobIds(context);
-  const allJobs = [];
-  const issues = [...listed.issues];
-  for (const id of listed.ids) {
-    try {
-      const job = await readJob(context, id);
-      allJobs.push(stateSummary(job, stateLooksStale(job.state)));
-    } catch (error) {
-      issues.push({ code: error.code ?? "job-read", jobId: id, message: error.message });
-    }
-  }
-  allJobs.sort(
-    (a, b) =>
-      (a.createdAt ?? "").localeCompare(b.createdAt ?? "") ||
-      (a.batchPart ?? 0) - (b.batchPart ?? 0) ||
-      a.jobId.localeCompare(b.jobId),
-  );
+  const { jobs: allJobs, issues } = await orderedJobSummaries(context);
   let queuePosition = 0;
   for (const job of allJobs) {
     if (job.state === "queued") job.queuePosition = ++queuePosition;
@@ -1205,7 +1236,7 @@ export async function inspectJobResults(context, { jobId, acknowledgementState }
       }
     } catch (error) {
       if (jobId) throw error;
-      issues.push({ code: error.code ?? "job-result-read", jobId: id, message: error.message });
+      issues.push(jobReadIssue(id, error));
     }
   }
   results.sort((a, b) => a.finishedAt.localeCompare(b.finishedAt));
@@ -1270,6 +1301,14 @@ async function privateTreeSize(directory) {
   return sizeBytes;
 }
 
+// Neither bulk nor individual cleanup may treat a read failure alone as
+// proof of corruption. Only missing records and structural errors qualify.
+function jobProtectionReason(error) {
+  if (error.details?.reason === "location-mismatch") return "location-mismatch";
+  if (["VALIDATION_ERROR", "NOT_FOUND"].includes(error.code)) return undefined;
+  return "unsafe-or-unreadable";
+}
+
 async function classifyTidyCandidates(context) {
   const listed = await listJobIds(context);
   const completed = [];
@@ -1280,8 +1319,10 @@ async function classifyTidyCandidates(context) {
     try {
       job = await readJob(context, jobId);
     } catch (error) {
-      if (!["VALIDATION_ERROR", "NOT_FOUND"].includes(error.code)) {
-        protectedJobs.push({ jobId, reason: "unsafe-or-unreadable" });
+      const reason = jobProtectionReason(error);
+      if (reason) {
+        protectedJobs.push({ jobId, reason });
+        if (reason === "location-mismatch") listed.issues.push(jobReadIssue(jobId, error));
         continue;
       }
       try {
@@ -1382,7 +1423,7 @@ export async function cleanJob(
         try {
           job = await readJob(context, jobId);
         } catch (error) {
-          if (!discardInvalid || !["VALIDATION_ERROR", "NOT_FOUND"].includes(error.code)) throw error;
+          if (!discardInvalid || jobProtectionReason(error)) throw error;
           const stat = await rejectSymlink(directory, "Engram job directory");
           if (!stat) throw errors.notFound(`Job ${jobId}`);
           if (!stat.isDirectory()) throw errors.unsafePath(`Engram job path is not a directory: ${directory}`);
@@ -2209,17 +2250,6 @@ async function recoverPersistedTerminalResult(context, job) {
   });
 }
 
-async function orderJobIdsForQueue(context, ids) {
-  const jobs = await Promise.all(ids.map((id) => readJob(context, id)));
-  jobs.sort(
-    (a, b) =>
-      a.capsule.createdAt.localeCompare(b.capsule.createdAt) ||
-      (a.state.batch?.part ?? 0) - (b.state.batch?.part ?? 0) ||
-      a.capsule.jobId.localeCompare(b.capsule.jobId),
-  );
-  return jobs.map((job) => job.capsule.jobId);
-}
-
 async function recoverUnownedRunningJob(context, job) {
   const current = await snapshotBundle(context);
   const baseline = job.state.beforeSnapshot ?? job.capsule.bundleSnapshot;
@@ -2239,18 +2269,31 @@ export async function runJobs(context, options = {}) {
       const processed = [];
       const processedIds = new Set();
       const issues = new Map();
-      let selected = options.jobId ? [validateJobId(options.jobId)] : undefined;
+      const recordIssue = (issue) => issues.set(`${issue.jobId ?? issue.path}:${issue.code}`, issue);
+      const selected = options.jobId ? [validateJobId(options.jobId)] : undefined;
 
       for (;;) {
-        const listed = await listJobIds(context);
-        for (const issue of listed.issues) issues.set(`${issue.jobId}:${issue.code}`, issue);
-        const available = listed.ids.filter((id) => !processedIds.has(id));
-        const current = selected ?? (await orderJobIdsForQueue(context, available));
+        let current = selected;
+        if (!current) {
+          const listed = await orderedJobSummaries(context, processedIds);
+          listed.issues.forEach(recordIssue);
+          current = listed.jobs.map((job) => job.jobId);
+        }
         if (!current.length) break;
 
         for (const id of current) {
           processedIds.add(id);
-          let job = assertJobKind(await readJob(context, id), options.requiredKind);
+          // Recheck each record after earlier workers finish. Only discovery
+          // errors are skippable; explicit runs and execution errors must fail.
+          let job;
+          try {
+            job = await readJob(context, id);
+          } catch (error) {
+            if (selected) throw error;
+            recordIssue(jobReadIssue(id, error));
+            continue;
+          }
+          assertJobKind(job, options.requiredKind);
           const recovered = await recoverPersistedTerminalResult(context, job);
           if (recovered) {
             processed.push(recovered);
@@ -2270,15 +2313,13 @@ export async function runJobs(context, options = {}) {
               });
             continue;
           }
-          job = assertJobKind(await readJob(context, id), options.requiredKind);
           processed.push(await runQueuedJob(context, job));
         }
-        if (options.jobId) break;
-        selected = undefined;
+        if (selected) break;
       }
 
       const after = await inspectJobs(context, undefined, { state: "queued" });
-      for (const issue of after.issues) issues.set(`${issue.jobId}:${issue.code}`, issue);
+      after.issues.forEach(recordIssue);
       return { processed, remaining: after.jobs.length, issues: [...issues.values()] };
     },
     { retries: options.waitForWorker ? 300 : 0 },

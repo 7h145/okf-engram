@@ -611,6 +611,9 @@ function printText(result, operation) {
         ].join("\t"),
       );
     }
+    for (const issue of result.issues) {
+      console.log(`Issue ${issue.code}${issue.jobId ? ` (${issue.jobId})` : ""}: ${issue.message}`);
+    }
     return;
   }
   if (operation === "sources.list") {
