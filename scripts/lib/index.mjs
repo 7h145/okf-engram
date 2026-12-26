@@ -13,8 +13,14 @@ function markdownPath(value) {
   return value.split("/").map(encodeURIComponent).join("/");
 }
 
+function escapeIndexMarkers(text) {
+  return text.replaceAll(START, START.replace("<", "&lt;"))
+    .replaceAll(END, END.replace("<", "&lt;"));
+}
+
 function markdownText(value) {
-  return String(value ?? "").replace(/\[|\]/g, "\\$&").replace(/\s+/g, " ").trim();
+  const text = String(value ?? "").replace(/\[|\]/g, "\\$&").replace(/\s+/g, " ").trim();
+  return escapeIndexMarkers(text);
 }
 
 function directoryData(concepts) {
@@ -42,7 +48,7 @@ function renderIndex(directory, data, directories) {
   const title = directory ? directory.split("/").at(-1) : "Engram";
   const lines = [];
   if (!directory) lines.push("---", 'okf_version: "0.2"', "---");
-  lines.push(`# ${title}`, "", START);
+  lines.push(`# ${escapeIndexMarkers(title)}`, "", START);
 
   if (data.direct.length) {
     lines.push("", "## Concepts", "");
@@ -58,7 +64,7 @@ function renderIndex(directory, data, directories) {
     for (const child of [...data.children].sort()) {
       const childId = directory ? `${directory}/${child}` : child;
       const count = directories.get(childId)?.total ?? 0;
-      lines.push(`- [${child}](${markdownPath(child)}/) — ${count} concept${count === 1 ? "" : "s"}`);
+      lines.push(`- [${escapeIndexMarkers(child)}](${markdownPath(child)}/) — ${count} concept${count === 1 ? "" : "s"}`);
     }
   }
 
@@ -68,8 +74,10 @@ function renderIndex(directory, data, directories) {
 }
 
 function markerState(text) {
-  const starts = [...text.matchAll(new RegExp(START, "g"))].map((match) => match.index);
-  const ends = [...text.matchAll(new RegExp(END, "g"))].map((match) => match.index);
+  // Only marker lines establish ownership. Older generated rows can contain
+  // the same comments inline, as can human text outside the managed section.
+  const starts = [...text.matchAll(new RegExp(`^${START}[ \\t]*$`, "gm"))].map((match) => match.index);
+  const ends = [...text.matchAll(new RegExp(`^${END}[ \\t]*$`, "gm"))].map((match) => match.index);
   if (!starts.length && !ends.length) return { kind: "unmanaged" };
   if (starts.length !== 1 || ends.length !== 1 || starts[0] >= ends[0]) return { kind: "malformed" };
   return { kind: "managed", start: starts[0], end: ends[0] + END.length };

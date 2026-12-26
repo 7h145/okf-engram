@@ -46,6 +46,69 @@ description: Deleted description sentinel.
 Deleted body sentinel.
 `;
 
+test("index marker literals in concept metadata are escaped on write and repair", async (t) => {
+  const { root, bundle } = await project(t);
+  const context = ["--corpus-context", "project", "--project-root-path", root];
+  const file = path.join(root, "draft.md");
+  await fs.writeFile(file, `---
+type: Note
+title: "Example <!-- engram:index:end -->"
+description: "<!-- engram:index:start --> and <!--   engram:index:end -->"
+---
+Body.
+`);
+  for (const id of ["example", "group/example"]) {
+    const result = await run(["concepts", "write", ...context, "--concept-id", id, "--document-file-path", file]);
+    assert.equal(result.code, 0, result.stderr);
+  }
+
+  const indexes = new Map();
+  for (const index of [path.join(bundle, "index.md"), path.join(bundle, "group", "index.md")]) {
+    const generated = await fs.readFile(index, "utf8");
+    assert.equal(generated.match(/<!-- engram:index:/g).length, 2);
+    assert.match(generated, /Example &lt;!-- engram:index:end -->/);
+    assert.match(generated, /&lt;!-- engram:index:start --> and &lt;!-- engram:index:end -->/);
+
+    // Simulate older generated rows with unescaped comments and a customized shell.
+    const customized = generated.replace("# ", "Human preface.\r\n# ") + "Keep <!-- engram:index:end --> here.\r\n";
+    indexes.set(index, customized);
+    await fs.writeFile(index, customized.replaceAll("&lt;", "<"));
+  }
+  const status = await run(["corpus", "status", ...context]);
+  assert.equal(status.code, 0, status.stderr);
+  assert.equal(JSON.parse(status.stdout).indexDrift, 2);
+  const validation = await run(["corpus", "validate", ...context]);
+  assert.equal(validation.code, 0, validation.stderr);
+  assert.equal(JSON.parse(validation.stdout).issues.filter((issue) => issue.code === "index-drift").length, 2);
+  const repair = await run(["corpus", "repair-indexes", ...context]);
+  assert.equal(repair.code, 0, repair.stderr);
+  assert.equal(JSON.parse(repair.stdout).repairedIndexFilePaths.length, 2);
+  for (const [index, expected] of indexes) assert.equal(await fs.readFile(index, "utf8"), expected);
+  assert.match(await fs.readFile(path.join(bundle, "example.md"), "utf8"), /<!-- engram:index:start -->/);
+  const again = await run(["corpus", "repair-indexes", ...context]);
+  assert.equal(again.code, 0, again.stderr);
+  assert.deepEqual(JSON.parse(again.stdout).repairedIndexFilePaths, []);
+});
+
+test("index repair never claims inline examples or duplicate marker pairs", async (t) => {
+  const { root, bundle } = await project(t);
+  const index = path.join(bundle, "memories", "index.md");
+  const repair = ["corpus", "repair-indexes", "--corpus-context", "project", "--project-root-path", root];
+  const example = "Use <!-- engram:index:start --> to start and <!-- engram:index:end --> to end.\n";
+  await fs.writeFile(index, example);
+  let result = await run(repair);
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(JSON.parse(result.stdout).issues.some((issue) => issue.code === "index-unmanaged"));
+  assert.equal(await fs.readFile(index, "utf8"), example);
+
+  const duplicate = "<!-- engram:index:start -->\nHuman text.\n<!-- engram:index:end -->\n".repeat(2);
+  await fs.writeFile(index, duplicate);
+  result = await run(repair);
+  assert.equal(result.code, 4, result.stderr);
+  assert.ok(JSON.parse(result.stdout).issues.some((issue) => issue.code === "index-markers"));
+  assert.equal(await fs.readFile(index, "utf8"), duplicate);
+});
+
 test("R3 deleting the last nested concept clears generated summaries in empty ancestors", async (t) => {
   const { root, bundle } = await project(t);
   const file = path.join(root, "draft.md");

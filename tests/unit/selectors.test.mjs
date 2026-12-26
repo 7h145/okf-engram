@@ -23,6 +23,28 @@ test("M2b heading and line selectors navigate exact text bytes", async () => {
   assert.equal(lines.endLine, 4);
 });
 
+test("heading selectors ignore fenced examples at both section boundaries", async () => {
+  const lines = [
+    "   ````markdown", "# Decision", "```", "~~~~", "```` not closed", "# Decision", "  `````\t",
+    "## Decision", "Evidence", " ~~~md", "# Example", "## Example", "~~~", "More evidence",
+    "### Nested", "## Next",
+  ];
+  const bytes = Buffer.from(lines.join("\r\n"));
+  const heading = await selectSourceRegion(bytes, { kind: "heading", value: "Decision" });
+  assert.equal(heading.state, "selected");
+  assert.equal(heading.startLine, 8);
+  assert.equal(heading.endLine, 15);
+  assert.equal(heading.text, lines.slice(7, 15).join("\n"));
+});
+
+test("unclosed fences extend to EOF, but a backtick in a backtick info string prevents opening", async () => {
+  const bytes = Buffer.from("```not `a fence`\n# Real\n~~~\n# Example\n");
+  const real = await selectSourceRegion(bytes, { kind: "heading", value: "Real" });
+  assert.equal(real.text, "# Real\n~~~\n# Example");
+  const example = await selectSourceRegion(bytes, { kind: "heading", value: "Example" });
+  assert.equal(example.state, "not-found");
+});
+
 test("M2b PDF page selectors extract text and report OCR-required honestly", async () => {
   const textPdf = await fs.readFile(path.join(fixture, "offline-recovery.pdf"));
   const page = await selectSourceRegion(textPdf, { kind: "page", value: "2" }, { filename: "offline-recovery.pdf" });

@@ -50,7 +50,8 @@ async function gitProject(t, { attributes } = {}) {
   }
   await fs.mkdir(path.join(root, "docs"));
   const source = path.join(root, "docs", "guide ü.md");
-  const text = "# Guide\n\nIntro\n\n## Details\n\nPinned evidence line.\n\n## Next\n\nOther.\n";
+  const text = "# Guide\n\nIntro\n\n~~~md\n## Details\nExample only.\n~~~\n\n"
+    + "## Details\n\nPinned evidence line.\n\n## Next\n\nOther.\n";
   await fs.writeFile(source, text);
   await git(root, "add", ".");
   await git(root, "commit", "-qm", "fixture source");
@@ -109,6 +110,39 @@ test("M2b captures clean committed bytes with immutable Git identity and a selec
   assert.equal(await fs.readFile(region, "utf8"), "## Details\n\nPinned evidence line.");
   assert.equal((await git(root, "status", "--porcelain=v1", "--", "docs/guide ü.md")).stdout, before);
   assert.equal(await fs.readFile(source, "utf8"), text);
+});
+
+test("PDF recovery warnings do not corrupt source capture JSON", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "engram pdf capture "));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const fixture = path.join(repo, "tests", "fixtures", "m2-semantic", "sources", "offline-recovery.pdf");
+  const pdf = await fs.readFile(fixture);
+  const trailer = pdf.lastIndexOf("startxref");
+  assert.ok(trailer > 0);
+  const damaged = pdf.subarray(0, trailer);
+  const source = path.join(root, "damaged.pdf");
+  const raw = path.join(root, "captured.pdf");
+  const region = path.join(root, "page.txt");
+  const args = [
+    "sources", "capture", "--corpus-context", "project", "--project-root-path", root,
+    "--source-resource", "project:damaged.pdf", "--output-file-path", raw,
+    "--source-selector-kind", "page", "--source-selector-value", "2",
+    "--selected-region-output-file-path", region,
+  ];
+
+  await fs.writeFile(source, "Not a PDF");
+  const failure = await run(args);
+  assert.equal(failure.code, 4, failure.stderr);
+  assert.equal(failure.stdout, "");
+  assert.equal(JSON.parse(failure.stderr).error, "VALIDATION_ERROR");
+
+  await fs.writeFile(source, damaged);
+  const result = parse(await run(args));
+  assert.equal(result.state, "captured");
+  assert.equal(result.region.state, "selected");
+  assert.equal(result.region.page, 2);
+  assert.deepEqual(await fs.readFile(raw), damaged);
+  assert.match(await fs.readFile(region, "utf8"), /consumer lag/);
 });
 
 test("M2b dirty, untracked, filtered, non-Git, and no-Git-command captures remain digest-only", async (t) => {
