@@ -474,10 +474,9 @@ supplying knowledge base. Preserve `corpusContext` and `corpusLinkName` on every
 linked result and citation. Equal IDs in different contexts or links are distinct.
 Use selectors in the requested order; that order breaks score ties before the
 result limit. Search includes Memory and every other concept type in project
-and linked contexts;
-the global profile permits only explicit Memory. Deprecated concepts are excluded
-unless `--include-deprecated` is explicit. A selected but missing or invalid
-knowledge base fails the operation. The sole absence rule is aggregate `all`, which
+and linked contexts. Global permits only explicit Memory. Exclude deprecated
+concepts unless `--include-deprecated` is explicit. A selected but missing or
+invalid knowledge base fails the operation. The sole absence rule is aggregate `all`, which
 never selects global when it is uninitialized; it still selects every configured
 link, including one whose target has become unavailable. Never silently drop an
 explicit selection or configured link.
@@ -776,9 +775,11 @@ node <skill-dir>/scripts/engram.mjs jobs enqueue inferred-memory \
 The helper rechecks policy under the bundle lock, rejects stale generations,
 deduplicates normalized claims and reports the actual state. `queued` does not
 mean remembered. Launch a returned `workerCommand` only for queued work. Never
-retry a duplicate terminal candidate or bypass a worker or policy rejection. The compiler searches
-first and stores at most one verified inferred Memory, discards the candidate, or
-returns `needs-review`. Every accepted worker write uses:
+retry a duplicate terminal candidate or bypass a worker or policy rejection.
+
+The compiler searches first and stores at most one verified inferred Memory,
+discards the candidate, or returns `needs-review`. Every accepted worker write
+uses:
 
 ```text
 concepts write --write-mode automatic-inferred-memory \

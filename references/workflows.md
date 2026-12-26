@@ -7,9 +7,9 @@ alone. Alternatively use `--corpus-read-set linked` (all configured links) or
 `--corpus-read-set all` (project, initialized global, and all links) by itself.
 Never mix an aggregate with another selector.
 
-Artifact, job, source-file, wiring, and
-inferred-memory workflows are project-only. Explicit memory and recall may select
-global context; no workflow falls back between contexts.
+Artifacts, jobs, source files, wiring and inferred memory are project-only.
+Explicit memory and recall may select global context. No workflow falls back
+between contexts.
 
 ## Optional project wiring
 
@@ -31,8 +31,8 @@ Check each selected policy before semantic persistence or retrieval. For built-i
 use `policy project sensitive-data status --corpus-context project` or `policy
 global sensitive-data status --corpus-context global`. For linked reads, consult
 `corpus links list --corpus-context project` for each selected link's policy.
-Missing or invalid state is guarded and
-denies sensitive storage. Explicit `allow` selects unguarded mode for one corpus;
+Missing or invalid policy means guarded mode: do not store sensitive data.
+Explicit `allow` selects unguarded mode for one corpus;
 `deny` restores guarded mode for subsequent operations without deleting old
 content. In mixed recall, policy follows each supplying corpus. The monotonic
 `previouslyUnguarded` flag remains true so status can warn that stored knowledge
@@ -84,9 +84,10 @@ foreground after enqueue. A literal canonical enqueue can omit the check for
 later execution with `jobs run-all-queued --confirm-run-all-queued`. Report each
 job's actual state. Launch one returned command per batch, never per partition;
 `already-recorded` returns no command and does not authorize a retry.
-Return control without polling and inspect state/results at a later natural boundary. Inline polling is a
-debugging exception. One
-context-isolated (not sandboxed) worker per bundle follows the same compilation
+Return control without polling; inspect results at a later natural boundary.
+Poll only when explicitly debugging.
+
+One context-isolated (not sandboxed) worker per bundle follows the compilation
 protocol under the sensitive-data mode effective when the model invocation begins.
 The runner drains FIFO work serially, discovers newly queued work between jobs,
 and records the current corpus as each job's execution baseline while
@@ -162,10 +163,10 @@ automatic inference remains disabled.
 
 The canonical semantic intent is `memory recall --recall-question TEXT` with
 one explicit or aggregate read set as described above. Read every selected
-policy, then use one bounded multi-context `concepts search`, open only likely concepts through their
-single supplying contexts, follow useful project links, and cite context-qualified
-concept IDs. Equal IDs across corpora are distinct. A selected-context failure
-aborts rather than returning partial fallback. Unguarded mode applies only to
+policy, then run one bounded `concepts search` across that set. Open only
+likely matches through their supplying contexts, follow useful project links,
+and cite context-qualified concept IDs. Equal IDs across corpora are distinct.
+A selected-context failure aborts recall instead of returning a partial answer. Unguarded mode applies only to
 knowledge from that supplying corpus. Guarded mode avoids intentionally reproducing
 sensitive values from previously unguarded content, but this is not access
 revocation because reading a plaintext concept may expose it to the model. Current

@@ -255,9 +255,9 @@ No stored link, policy, job or bundle needs conversion. Never rewrite a colon
 in a path, query or canonical option value.
 
 `all` always contains project and every configured link. Global is included
-only when initialized. An
-unavailable configured link fails either aggregate rather than disappearing. The
-old `global` and `both` prefixes are removed.
+only when initialized. An unavailable link fails either aggregate rather than
+disappearing. The old `global` and `both` prefixes are removed.
+
 `remove CONCEPT_ID` is the sole destructive human shortcut; it accepts exactly one
 project/global address, warns about current-tree-only deletion, asks for yes/no in
 a separate turn, re-reads the concept, and deletes only at the displayed SHA-256.
@@ -347,9 +347,9 @@ Generated indexes and private state are not searched as concepts.
 Before a semantic write, the agent searches for related knowledge and integrates
 into a matching concept where appropriate. A replacement must supply the SHA-256
 of the version the draft was based on, not a fresh hash for a stale draft.
-Writes occur under a per-bundle lock, replace
-files atomically, and maintain generated indexes. A stale expected hash fails
-instead of overwriting another writer.
+Writes occur under a per-bundle lock, replace files atomically, and maintain
+generated indexes. A stale expected hash fails instead of overwriting another
+writer.
 
 `PERSISTED_INDEX_STALE` means the concept mutation persisted but subsequent index
 maintenance failed. Inspect the current concept or deletion and run `corpus
@@ -625,9 +625,9 @@ post-launch sleeps, log reads, or job inspection unless the user explicitly asks
 to debug. Successful jobs remove their event and stderr traces only after compact
 result and terminal state persistence succeeds; failed, cancelled, and
 `needs-review` jobs retain diagnostics. Foreground results contain only bounded
-state, concept IDs and hashes, coverage, warnings, and review or error reasons. Source drift stops
-only the affected job before worker execution. Jobs are cancellable and never
-blindly replay `needs-review` changes.
+state, concept IDs and hashes, coverage, warnings, and review or error reasons.
+Source drift stops only the affected job before worker execution. Jobs are
+cancellable and never blindly replay `needs-review` changes.
 
 Use `jobs show --summary` for routine inspection. It includes state, timing,
 counts and known disposition codes but omits free text, inputs and diagnostics.

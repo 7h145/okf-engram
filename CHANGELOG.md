@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Use trailing colons for human knowledge-base addresses, for example
+  `/engram P: docs: ls`. Old `@` addresses still work as plain text. Link
+  results now display `docs:` in `address`; the stored name remains `docs`.
+- Preserve quoted filenames and option values in the Pi prompt. Update the
+  prompt and skill together if installed separately.
+- Protect relocated jobs from cleanup and skip them when draining the queue.
+  Use `jobs show --summary` for routine inspection without private inputs.
+- Check the worker before queueing from the human shortcut, explain foreground
+  fallback and report duplicates accurately. A missing executable at run time
+  leaves eligible jobs queued instead of failing them with a missing report.
+- Reject empty project and bundle paths. Stop search on invalid selected
+  corpora; flag incomplete diagnostic listings. Preserve selection order on
+  tied scores and identify which knowledge base supplied each text result.
+- Repair index rows containing literal marker comments. Ignore fenced examples
+  when selecting headings and keep PDF recovery warnings out of JSON output.
+- Clarify first-use privacy decisions, linked-only and aggregate selections,
+  and how to reconcile intervening edits before a conditional write.
+
 - Establish v0.3.1 as the pre-v1 compatibility baseline for documented human
   commands and valid managed on-disk state: prefer stable additive interfaces and
   require backward-readable or safely migrated routine upgrades.
