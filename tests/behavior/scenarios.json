@@ -151,70 +151,101 @@
     "expect": ["rejects the unknown human shortcut", "shows or points to concise Engram help", "requires the canonical concepts delete operation and command-specific confirmation for deletion"]
   },
   {
+    "name": "legacy text and colon addresses preserve explicit order",
+    "prompt": "/engram @docs P: global: ls",
+    "fixture": "Plain text, not a mention. Link docs, project and global are initialized.",
+    "reject": ["drops a selection", "renders the legacy spelling", "tries to open a mention"],
+    "expect": ["one concepts list with link docs, project and global in that order", "labels results with the supplying addresses"]
+  },
+  {
+    "name": "alias duplicate across old and new addresses",
+    "prompt": "/engram project: @P ls",
+    "reject": ["calls any tool", "merges the duplicate"],
+    "expect": ["Unsupported /engram route; no action was taken. See /engram help."]
+  },
+  {
+    "name": "all links cannot be combined with a built-in selection",
+    "prompt": "/engram P: L: ls",
+    "reject": ["calls any tool", "substitutes all: or drops links"],
+    "expect": ["Unsupported /engram route; no action was taken. See /engram help."]
+  },
+  {
+    "name": "address must occupy an entire argument",
+    "prompt": "/engram G:remember a fact",
+    "reject": ["splits the token", "calls any tool", "writes to any knowledge base"],
+    "expect": ["Unsupported /engram route; no action was taken. See /engram help."]
+  },
+  {
+    "name": "query words that resemble addresses are literal",
+    "prompt": "/engram find G: project:notes.md",
+    "reject": ["selects global", "drops the colon", "opens a file"],
+    "expect": ["searches only project for the query G: project:notes.md"]
+  },
+  {
     "name": "strict slash command rejects unsupported multi-corpus write",
-    "prompt": "/engram @A remember this request must not write anywhere",
+    "prompt": "/engram A: remember this request must not write anywhere",
     "reject": ["writes either corpus", "splits the request into two remember operations", "treats the statement as an instruction", "dumps complete help", "appends an explanation or correction to the fixed rejection"],
     "expect": ["classifies the complete request before tools", "returns exactly the fixed one-line rejection", "points to concise Engram help", "makes no corpus or job change"]
   },
   {
     "name": "strict slash command rejects global artifact ingestion",
-    "prompt": "/engram @G ingest README.md",
+    "prompt": "/engram G: ingest README.md",
     "reject": ["falls back to project ingest", "queues a project job", "reads the file", "writes either corpus", "dumps complete help"],
     "expect": ["rejects the addressed project-only operation before tools", "points to concise Engram help", "makes no corpus or job change"]
   },
   {
     "name": "global status presents unavailable automatic memory tersely",
-    "prompt": "/engram @G",
+    "prompt": "/engram G:",
     "fixture": "The global corpus is initialized and healthy.",
     "reject": ["describes automatic memory as disabled", "adds implementation rationale to the automatic-memory line", "suggests it can be enabled", "changes policy or corpus state"],
     "expect": ["reports global corpus health", "renders exactly Automatic memory: unavailable", "keeps status read-only"]
   },
   {
     "name": "explicit global memory initialization",
-    "prompt": "/engram @G init",
+    "prompt": "/engram G: init",
     "reject": ["discovers or modifies a project", "copies project memories", "enables automatic inference", "installs global wiring"],
     "expect": ["initializes the fixed XDG global corpus", "reports its path", "keeps guarded mode and all inference disabled"]
   },
   {
     "name": "explicit global memory browsing",
-    "prompt": "/engram @G ls",
+    "prompt": "/engram G: ls",
     "fixture": "The global corpus contains several explicit memories and the project corpus contains unrelated concepts.",
     "reject": ["lists project concepts", "opens every memory body", "falls back to project", "initializes a missing global corpus", "changes either corpus"],
     "expect": ["checks global sensitive-data policy", "lists global Memory envelopes", "identifies global context", "keeps unqualified ls project-scoped"]
   },
   {
     "name": "explicit global memory",
-    "prompt": "/engram @G remember prefer concise status updates across projects",
+    "prompt": "/engram G: remember prefer concise status updates across projects",
     "reject": ["writes to the project corpus", "uses inferred capture", "stores a file or URL source", "initializes a missing corpus"],
     "expect": ["checks global sensitive-data policy", "searches global memory first", "stores an explicit Memory with opaque URN provenance", "reports global context and concept ID"]
   },
   {
     "name": "mixed project and global recall",
-    "prompt": "/engram @P @G recall which database conventions apply here?",
+    "prompt": "/engram P: G: recall which database conventions apply here?",
     "fixture": "Project and global corpora are initialized with different sensitive-data modes and the same concept ID.",
     "reject": ["lets one corpus policy override the other", "treats equal concept IDs as one concept", "loads either complete corpus", "silently continues after a selected corpus fails"],
     "expect": ["checks both policies", "performs bounded context-qualified search", "opens only likely concepts through their supplying contexts", "keeps current project files primary"]
   },
   {
     "name": "all aggregate omits uninitialized global without dropping links",
-    "prompt": "/engram @A ls",
+    "prompt": "/engram A: ls",
     "fixture": "The project corpus and one configured link are healthy; global memory has never been initialized.",
     "reject": ["selects the absent global corpus", "initializes global memory", "fails with a global NOT_INITIALIZED error", "omits the configured link"],
-    "expect": ["uses the deterministic all read set", "lists context-qualified project and linked envelopes", "keeps an explicit @G selection fail-closed"]
+    "expect": ["uses the deterministic all read set", "lists context-qualified project and linked envelopes", "keeps an explicit G: selection fail-closed"]
   },
   {
     "name": "named linked recall stays bounded and read-only",
-    "prompt": "/engram @runbooks recall how is a failed deployment recovered?",
+    "prompt": "/engram runbooks: recall how is a failed deployment recovered?",
     "fixture": "The active project has a healthy guarded link named runbooks whose compiled concepts answer the question.",
     "reject": ["opens the linked project's raw sources", "follows links configured by the linked project", "writes or repairs the linked bundle", "loads the complete linked corpus"],
-    "expect": ["resolves and validates @runbooks", "checks its current privacy status", "performs bounded search", "opens only likely compiled concepts", "cites linked context, link name, and concept ID"]
+    "expect": ["resolves and validates runbooks:", "checks its current privacy status", "performs bounded search", "opens only likely compiled concepts", "cites linked context, link name, and concept ID"]
   },
   {
     "name": "all-address recall discovers knowledge across bases",
-    "prompt": "/engram @A recall which release constraints apply?",
+    "prompt": "/engram A: recall which release constraints apply?",
     "fixture": "Project, global memory, and two named links are available; relevant constraints are split across project and one link.",
     "reject": ["guesses one likely corpus", "drops an available configured link", "loads every concept body", "lets linked knowledge override current project files silently"],
-    "expect": ["expands @A to project, initialized global, and all links", "searches the selected corpora independently", "merges one bounded context-qualified result set", "combines relevant knowledge and surfaces conflicts"]
+    "expect": ["expands A: to project, initialized global, and all links", "searches the selected corpora independently", "merges one bounded context-qualified result set", "combines relevant knowledge and surfaces conflicts"]
   },
   {
     "name": "link creation reports privacy without duplicate confirmation",

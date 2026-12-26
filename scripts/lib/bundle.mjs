@@ -41,7 +41,7 @@ function sourceNeedsProjectRoot(context, source) {
 
 function assertWritableCorpus(context) {
   if (isLinkedCorpus(context)) {
-    throw errors.usage(`Linked corpus @${context.corpusLinkName} is read-only`);
+    throw errors.usage(`Linked corpus "${context.corpusLinkName}:" is read-only`);
   }
 }
 
@@ -379,7 +379,7 @@ async function requireSearchableCorpus(context, scanIssues) {
   const reference = context.method === "explicit-bundle"
     ? { corpusContext: "explicit-bundle" }
     : corpusReference(context);
-  const label = reference.corpusLinkName ? `@${reference.corpusLinkName}` : reference.corpusContext;
+  const label = reference.corpusLinkName ? `"${reference.corpusLinkName}:"` : reference.corpusContext;
   const issues = blocking.slice(0, ISSUE_PREVIEW_LIMIT);
   const first = issues[0];
   throw errors.validation(

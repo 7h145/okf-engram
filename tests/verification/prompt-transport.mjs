@@ -6,6 +6,13 @@ export function verifyPromptTransport(expand) {
   for (const [command, expected] of [
     ["", []],
     ["ls", ["ls"]],
+    ["P: docs: ls", ["P:", "docs:", "ls"]],
+    ["@project @docs ls", ["@project", "@docs", "ls"]],
+    ["P: @docs ls", ["P:", "@docs", "ls"]],
+    ["G: @global ls", ["G:", "@global", "ls"]],
+    ["P:ls", ["P:ls"]],
+    ["find G: database", ["find", "G:", "database"]],
+    ['ingest "docs/guide: part 1.md"', ["ingest", "docs/guide: part 1.md"]],
     ['queue "release notes.md"', ["queue", "release notes.md"]],
     ["queue release notes.md", ["queue", "release", "notes.md"]],
     ['concepts search --corpus-context project --query "two words"',

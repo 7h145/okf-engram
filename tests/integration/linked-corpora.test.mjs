@@ -90,7 +90,10 @@ test("M6 links lifecycle and context-qualified N-way reads stay read-only", asyn
   assert.equal(result.code, 0, result.stderr);
   let output = JSON.parse(result.stdout);
   assert.equal(output.name, "shared");
-  assert.equal(output.address, "@shared");
+  assert.equal(output.address, "shared:");
+  const persisted = await fs.readFile(f.linksFile, "utf8");
+  assert.equal(JSON.parse(persisted).links[0].name, "shared");
+  assert.doesNotMatch(persisted, /"address"|"shared:"|"@shared"/);
   assert.equal(output.targetKind, "project");
   assert.equal(output.available, true);
   assert.equal(output.policy.knowledgeMode, "guarded");
@@ -101,7 +104,8 @@ test("M6 links lifecycle and context-qualified N-way reads stay read-only", asyn
   output = JSON.parse(result.stdout);
   assert.equal(output.maximumLinks, 32);
   assert.equal(output.linksFilePath, f.linksFile);
-  assert.deepEqual(output.links.map((link) => link.address), ["@shared"]);
+  assert.deepEqual(output.links.map((link) => link.address), ["shared:"]);
+  assert.equal(await fs.readFile(f.linksFile, "utf8"), persisted);
 
   result = await run([
     "concepts", "search", ...projectOptions(f.active), "--linked-corpus-name", "shared",
@@ -187,6 +191,7 @@ test("M6 links lifecycle and context-qualified N-way reads stay read-only", asyn
   ], { env: f.env });
   assert.equal(result.code, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).removed, true);
+  assert.equal(JSON.parse(result.stdout).address, "shared:");
   result = await run([
     "concepts", "search", ...linkedOptions(f.active, "shared"), "--query", "release",
   ], { env: f.env });
@@ -221,9 +226,9 @@ test("mixed selectors break search ties in request order and text retains each s
     const result = await run([...args, ...text], options);
     assert.equal(result.code, 0, result.stderr);
     const rows = result.stdout.split("\n").filter((line) => line.includes("\tdatabase\tNote\t"));
-    assert.deepEqual(rows.map((line) => line.split("\t")[0]), ["linked @second", "project", "linked @first"]);
+    assert.deepEqual(rows.map((line) => line.split("\t")[0]), ["linked second:", "project", "linked first:"]);
     assert.doesNotMatch(result.stdout, /^project\tforged/m);
-    assert.match(result.stdout, /^linked @second\twarning: description-required/m);
+    assert.match(result.stdout, /^linked second:\twarning: description-required/m);
     assert.match(result.stdout, /^project\twarning: description-required/m);
   }
 
@@ -232,7 +237,7 @@ test("mixed selectors break search ties in request order and text retains each s
   ], options);
   assert.equal(read.code, 0, read.stderr);
   assert.equal(read.stdout, note);
-  assert.match(read.stderr, /linked @second/);
+  assert.match(read.stderr, /linked second:/);
   assert.match(read.stderr, /SHA-256: [a-f0-9]{64}/);
 });
 
@@ -266,7 +271,7 @@ test("M6 aggregate read sets omit absent global but retain configured links", as
     "concepts", "list", "--corpus-context", "global",
   ], { env: f.env });
   assert.equal(result.code, 3);
-  assert.match(JSON.parse(result.stderr).message, /@G init/);
+  assert.match(JSON.parse(result.stderr).message, /G: init/);
 
   result = await run([
     "concepts", "list", "--corpus-read-set", "all", "--corpus-context", "project",
@@ -282,7 +287,7 @@ test("M6 aggregate read sets omit absent global but retain configured links", as
       "--query", "anything",
     ], { env: f.env });
     assert.equal(result.code, 4);
-    assert.match(JSON.parse(result.stderr).message, /@shared is unavailable/);
+    assert.match(JSON.parse(result.stderr).message, /"shared:" is unavailable/);
   }
 
   const empty = await fixture(t);
@@ -332,7 +337,7 @@ test("M6 aggregate read sets omit absent global but retain configured links", as
     assert.equal(result.code, 0, result.stderr);
     assert.doesNotMatch(result.stdout, /undefined/);
     assert.match(result.stdout, /^Corpus context: linked/m);
-    assert.match(result.stdout, /^Corpus link: @shared/m);
+    assert.match(result.stdout, /^Corpus link: shared:/m);
     if (readSet === "all") assert.match(result.stdout, /^Corpus context: project/m);
   }
 });
@@ -415,6 +420,7 @@ test("M6 follows a configured boundary symlink and reports broken or unsafe link
   assert.equal(result.code, 0, result.stderr);
   const listed = JSON.parse(result.stdout).links[0];
   assert.equal(listed.available, false);
+  assert.equal(listed.address, "deployment:");
   assert.match(listed.issue, /unavailable/);
   result = await run([
     "concepts", "search", ...linkedOptions(f.active, "deployment"), "--query", "Green",
@@ -462,7 +468,7 @@ test("M6 rejects self/global/duplicate targets, warns on privacy, and enforces 3
   assert.equal(result.code, 0, result.stderr);
   result = await addLink(f, "duplicate", f.bundle(f.first));
   assert.equal(result.code, 5);
-  assert.match(JSON.parse(result.stderr).message, /duplicates @one/);
+  assert.match(JSON.parse(result.stderr).message, /duplicates "one:"/);
 
   const globalInit = await run(["corpus", "initialize", "--corpus-context", "global"], { env: f.env });
   assert.equal(globalInit.code, 0, globalInit.stderr);

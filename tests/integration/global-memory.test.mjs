@@ -328,7 +328,7 @@ test("M5 N-capable search keeps contexts distinct, bounded, explicit, and fail-c
   ], { env: missing.env });
   assert.equal(result.code, 3);
   assert.match(JSON.parse(result.stderr).message, /not initialized/i);
-  assert.match(JSON.parse(result.stderr).message, /\/engram @G init/);
+  assert.match(JSON.parse(result.stderr).message, /\/engram G: init/);
 });
 
 test("an invalid project aborts search instead of returning only global hits", async (t) => {

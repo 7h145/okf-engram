@@ -189,7 +189,7 @@ async function validateCompiledBundle(bundle, displayPath) {
 }
 
 function unavailableLinkError(link, error) {
-  return errors.validation(`Linked knowledge base @${link.name} is unavailable: ${error.message}`, {
+  return errors.validation(`Linked knowledge base "${link.name}:" is unavailable: ${error.message}`, {
     linkName: link.name,
     configuredPath: link.path,
     reason: error.message,
@@ -265,7 +265,7 @@ async function describeResolvedLink(projectContext, link) {
       : policy;
     return {
       name: link.name,
-      address: `@${link.name}`,
+      address: `${link.name}:`,
       configuredPath: link.path,
       targetKind: link.targetKind,
       resolvedBundlePath: context.bundle,
@@ -281,7 +281,7 @@ async function describeResolvedLink(projectContext, link) {
   } catch (error) {
     return {
       name: link.name,
-      address: `@${link.name}`,
+      address: `${link.name}:`,
       configuredPath: link.path,
       targetKind: link.targetKind,
       available: false,
@@ -325,7 +325,7 @@ export async function addCorpusLink(projectContext, name, inputPath, { cwd = pro
     const { paths, registry } = await readRegistry(projectContext);
     const { context } = await resolveEntry(projectContext, candidate);
     if (registry.links.some((link) => link.name === name)) {
-      throw errors.conflict(`Corpus link @${name} already exists`, { linkName: name });
+      throw errors.conflict(`Corpus link "${name}:" already exists`, { linkName: name });
     }
     if (registry.links.length >= MAX_CORPUS_LINKS) {
       throw errors.validation(`A project may configure at most ${MAX_CORPUS_LINKS} corpus links`);
@@ -334,7 +334,7 @@ export async function addCorpusLink(projectContext, name, inputPath, { cwd = pro
       try {
         const resolved = await resolveEntry(projectContext, existing);
         if (resolved.context.bundle === context.bundle) {
-          throw errors.conflict(`Corpus link @${name} duplicates @${existing.name}`, {
+          throw errors.conflict(`Corpus link "${name}:" duplicates "${existing.name}:"`, {
             linkName: name,
             duplicateLinkName: existing.name,
             bundlePath: context.bundle,
@@ -357,14 +357,14 @@ export async function removeCorpusLink(projectContext, name) {
   return withBundleLock(projectContext.bundle, async () => {
     const { paths, registry } = await readRegistry(projectContext);
     const index = registry.links.findIndex((link) => link.name === name);
-    if (index < 0) throw errors.notFound(`Corpus link @${name}`);
+    if (index < 0) throw errors.notFound(`Corpus link "${name}:"`);
     const [removed] = registry.links.splice(index, 1);
     await writeRegistry(paths, registry);
     return {
       projectRoot: projectContext.projectRoot,
       linksFile: paths.logicalFile,
       name: removed.name,
-      address: `@${removed.name}`,
+      address: `${removed.name}:`,
       configuredPath: removed.path,
       removed: true,
     };
@@ -383,7 +383,7 @@ export async function resolveCorpusLinks(projectContext, names) {
   for (const name of names) {
     validateCorpusLinkName(name);
     const link = byName.get(name);
-    if (!link) throw errors.notFound(`Corpus link @${name}`);
+    if (!link) throw errors.notFound(`Corpus link "${name}:"`);
     requested.push(link);
   }
 
@@ -406,7 +406,7 @@ export async function resolveCorpusLinks(projectContext, names) {
     const { context } = resolvedByName.get(link.name);
     const aliases = namesByBundle.get(context.bundle);
     if (aliases.length > 1) {
-      throw errors.validation(`Linked knowledge base @${link.name} has a duplicate canonical target`, {
+      throw errors.validation(`Linked knowledge base "${link.name}:" has a duplicate canonical target`, {
         linkName: link.name,
         duplicateLinkNames: aliases.filter((name) => name !== link.name),
         bundlePath: context.bundle,

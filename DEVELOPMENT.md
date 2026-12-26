@@ -155,9 +155,9 @@ Every canonical operation identifies its built-in or linked selection:
 
 Read operations may repeat or mix the first two options, including links alone.
 Omit an unused path option rather than passing an empty argument: an empty
-`--project-root-path` or `--corpus-bundle-path` fails before discovery. The aggregate read-set option is
-mutually exclusive and deterministically expands the human `@all`/`@A` and
-`@linked`/`@L` addresses. Aggregate `corpus locate|status|validate` output always
+`--project-root-path` or `--corpus-bundle-path` fails before discovery. The
+aggregate option cannot be combined with either explicit selector. It implements
+`all:`/`A:` and `linked:`/`L:`. Aggregate `corpus locate|status|validate` output always
 uses a `corpora` array, including when expansion selects zero or one corpus;
 explicit singleton selection retains the flat contextual result. Mutations select
 one writable project or global context and reject links and aggregate sets.
@@ -245,10 +245,17 @@ The contract test checks every position; the packed smoke test exercises the
 client's real expansion. Do not copy the command grammar into the prompt.
 
 The human grammar uses optional leading knowledge-base addresses. No address means
-project; `@project`/`@P`, `@global`/`@G`, `@NAME`, `@linked`/`@L`, and `@all`/`@A`
+project; `project:`/`P:`, `global:`/`G:`, `NAME:`, `linked:`/`L:`, and `all:`/`A:`
 select built-ins, one link, every configured link, or the aggregate all set.
-Repeated addresses select an explicit read subset. `all` always contains project,
-contains global only when initialized, and contains every configured link. An
+Recognize only complete leading tokens. Accept old textual `@` addresses, even
+mixed with colon forms, and reject duplicates after normalization. An aggregate
+must stand alone. `corpus links` returns the new display spelling in `address`;
+use `name` or `corpusLinkName` for identity and pass the bare slug to the helper.
+No stored link, policy, job or bundle needs conversion. Never rewrite a colon
+in a path, query or canonical option value.
+
+`all` always contains project and every configured link. Global is included
+only when initialized. An
 unavailable configured link fails either aggregate rather than disappearing. The
 old `global` and `both` prefixes are removed.
 `remove CONCEPT_ID` is the sole destructive human shortcut; it accepts exactly one
@@ -364,7 +371,7 @@ Every create or update boundary additionally requires:
 A global Memory still has required provenance in its `sources` field, but only as
 an opaque URN; it has no resolvable source document. Consequently there is no
 addressed global source operation: `sources` inventories referenced local files
-and remains project-only, while `@G ls` browses global Memory envelopes.
+and remains project-only, while `G: ls` browses global Memory envelopes.
 
 Global initialization and validation reject an existing bundle containing concepts
 outside that profile. `corpus status` remains a tolerant diagnostic and exits
@@ -539,7 +546,7 @@ Project and global knowledge are independently guarded by default:
 
 ```text
 /engram mode status
-/engram @G mode status
+/engram G: mode status
 ```
 
 The canonical operations are `policy project sensitive-data status|allow|deny`

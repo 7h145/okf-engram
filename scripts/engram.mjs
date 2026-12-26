@@ -68,23 +68,23 @@ import {
 const HUMAN_HELP = `okf-engram ${VERSION} — linked project and personal knowledge
 
 Agent-maintained knowledge bases for durable project knowledge and explicit memories.
-No address means this project. Prefix knowledge work with:
-  @P or @project       this project
-  @G or @global        global memory
-  @NAME                one linked knowledge base
-  @L or @linked        every link
-  @A or @all           project, initialized global memory, and every link
-Repeat addresses for a read subset: /engram @P @docs recall QUESTION
+Before the command (default: project):
+  P: or project:       this project
+  G: or global:        global memory
+  NAME:                one linked knowledge base
+  L: or linked:        every link (use alone)
+  A: or all:           project, initialized global and all links (use alone)
+Combine for reads: /engram P: docs: recall QUESTION
 
 Common work:
   /engram — status of the project knowledge base
-  /engram [@ADDRESS ...] recall QUESTION — answer from selected knowledge
-  /engram [@ADDRESS ...] ls — list concepts
-  /engram [@ADDRESS ...] find WORDS — search concepts
-  /engram [@ADDRESS ...] show CONCEPT_ID — show one unambiguous concept
+  /engram [ADDRESS: ...] recall QUESTION — answer from selected knowledge
+  /engram [ADDRESS: ...] ls — list concepts
+  /engram [ADDRESS: ...] find WORDS — search concepts
+  /engram [ADDRESS: ...] show CONCEPT_ID — show one unambiguous concept
   /engram remember STATEMENT — retain project knowledge
-  /engram @G remember STATEMENT — retain global memory
-  /engram queue FILE... — ingest project data asynchronously
+  /engram G: remember STATEMENT — retain global memory
+  /engram queue FILE... — ingest project data asynchronously if available
   /engram sources — list referenced project files
 
 Links:
@@ -98,16 +98,16 @@ Further actions:
   /engram jobs [JOB_ID] — inspect jobs
   /engram tidy — remove private job metadata, never knowledge
   /engram cancel JOB_ID — cancel deferred work
-  /engram [@P|@G] remove CONCEPT_ID — delete after confirmation
+  /engram [P:|G:] remove CONCEPT_ID — delete after confirmation
 
 Setup and policy:
-  /engram [@P|@G] init — initialize the selected writable knowledge base
-  /engram [@P|@G] mode status|guarded|unguarded — manage sensitive data
+  /engram [P:|G:] init — initialize project or global memory
+  /engram [P:|G:] mode status|guarded|unguarded — manage sensitive data
   /engram wire|unwire — manage the project reminder
   /engram auto status|on|off — manage project automatic memory
   /engram help — this help
 
-Commands are strict. Linked knowledge is always read-only.
+Commands are strict. Links are read-only.
 See /engram --help for the complete agent interface.`;
 
 const AGENT_HELP = `okf-engram ${VERSION} — canonical agent DSL
@@ -529,7 +529,7 @@ function attachCorpusContext(
 
 function printCorpusLocation(result) {
   console.log(`Corpus context: ${result.corpusContext}`);
-  if (result.corpusLinkName) console.log(`Corpus link: @${result.corpusLinkName}`);
+  if (result.corpusLinkName) console.log(`Corpus link: ${result.corpusLinkName}:`);
   if (result.projectRootPath) console.log(`Project root: ${result.projectRootPath}`);
   if (result.dataHomePath) console.log(`XDG data home: ${result.dataHomePath}`);
   if (result.configuredPath) console.log(`Configured path: ${result.configuredPath}`);
@@ -540,7 +540,7 @@ function printCorpusLocation(result) {
 }
 
 function corpusLabel(item) {
-  return item.corpusLinkName ? `linked @${item.corpusLinkName}` : item.corpusContext;
+  return item.corpusLinkName ? `linked ${item.corpusLinkName}:` : item.corpusContext;
 }
 
 function printScanIssues(result) {

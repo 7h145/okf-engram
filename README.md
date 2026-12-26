@@ -173,19 +173,24 @@ Explicit remember and recall work while automatic memory is off. You can also as
 normally—“remember why we chose SQLite” or “what did we decide about the
 cache?”—when a slash command would just get in the way.
 
-Knowledge-base addresses name the source for a command. Without one, Engram uses
-the current project. Add one or more when you want another source or a
-combination:
+To select a knowledge base, put its address **before** the command. End each
+address with a colon, then a space. Without an address Engram uses only the
+current project:
 
 ```text
-/engram @G init
-/engram @G remember prefer concise status updates across projects
-/engram @G ls
-/engram @P @G recall which status conventions apply here?
+/engram G: init
+/engram G: remember prefer concise status updates across projects
+/engram G: ls
+/engram P: G: recall which status conventions apply here?
 ```
 
-`@P` means project knowledge and `@G` means global memory. Multiple addresses form
-an explicit read set. Named links get their own `@NAME` address, as shown below.
+`P:` means project knowledge and `G:` means global memory. Multiple addresses form
+an explicit read set. Named links get their own `NAME:` address, as shown below.
+Only leading addresses count: `/engram find G: database` searches the project
+for the words after `find`.
+
+Older `@` addresses still work as plain text. Prefer the colon form in clients
+such as Roam that can turn `@` into a mention before Engram sees it.
 
 Only select documents you can share with your configured model provider.
 Guarded mode limits what Engram retains, not what the model can read.
@@ -198,7 +203,7 @@ To request background compilation:
 
 Background work needs both a managed runner and a working console `pi` on its
 `PATH`. If either is unavailable (for example, in a Roam-only installation),
-`queue` announces a switch to foreground ingest before creating a job. An
+`queue` announces a switch to foreground ingest instead of creating a job. An
 existing batch may return previous results rather than scheduling new work.
 Successful jobs automatically drop bulky compiler traces after preserving their
 compact result. `/engram tidy` previews and, after confirmation, removes completed
@@ -244,17 +249,17 @@ project or bundle without copying it:
 ```text
 /engram link runbooks /path/to/runbooks
 /engram links
-/engram @runbooks find incident response
-/engram @P @runbooks recall how should this incident be handled?
-/engram @A recall where is the relevant guidance?
+/engram runbooks: find incident response
+/engram P: runbooks: recall how should this incident be handled?
+/engram A: recall where is the relevant guidance?
 ```
 
-The link name becomes its address: `@runbooks` in this example. Repeated
-project, global or named link addresses form an explicit read set. Use `@L`
-alone for every configured link, or `@A` alone for the project, initialized
+Use the bare name in `link` and `unlink`, and `runbooks:` to read the link.
+You can combine named links with the project or global memory. Use `L:`
+alone for every configured link, or `A:` alone for the project, initialized
 global memory, and every configured link.
-The long forms of the built-in addresses are `@project`, `@global`, `@linked`, and
-`@all`. An unavailable configured link fails visibly instead of being omitted from
+The long forms of the built-in addresses are `project:`, `global:`, `linked:`, and
+`all:`. An unavailable configured link fails visibly instead of being omitted from
 an aggregate.
 
 Links are always read-only. Their configured path may be a stable symlink that is
