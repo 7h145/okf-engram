@@ -69,6 +69,12 @@ programs, so review third-party skills before installing them. Engram starts no
 daemon and changes project instructions only when you explicitly ask it to wire
 the project.
 
+The `pi install` examples below are for **console Pi**. Pi Roam discovers
+skills and prompts separately. For a reviewed checkout with `npm ci` already
+run, expose the skill directory under `~/.config/pi/skills/okf-engram` and
+`prompts/engram.md` under `~/.config/pi/prompts/engram.md` on the machine
+where the session works. Check both entries in Roam's settings.
+
 ### Pi example: install from GitHub
 
 Install the Git package globally with:
@@ -137,12 +143,31 @@ optional snippet:
 /.agents/run/
 ```
 
-Now retain one real piece of project knowledge and ask for it again:
+**Before the first write**, decide what belongs in Git. Those two rules cover
+jobs and runtime files only. Normally also ignore the project's policy and local
+links (which include absolute paths):
+
+```gitignore
+/.agents/data/okf-engram/settings.json
+/.agents/data/okf-engram/links.json
+```
+
+The `bundle/` contains plaintext. If it should stay local too, ignore
+`/.agents/data/okf-engram/bundle/`. Ignore rules don't untrack files already in
+Git. See [privacy and persistence](DEVELOPMENT.md#privacy-and-persistence-details).
+
+Try a fact that is true for this project, for example:
 
 ```text
 /engram remember this project targets Python 3.13
+/engram ls
 /engram recall which Python version does this project target?
 ```
+
+Look for the reported Memory ID in the list and the same fact in the answer.
+If it's missing, use `/engram` to check the selected project and its health;
+check the write result before trying again. A failed index update can leave
+[the concept already saved](DEVELOPMENT.md#retrieval-and-conditional-writes).
 
 Explicit remember and recall work while automatic memory is off. You can also ask
 normally—“remember why we chose SQLite” or “what did we decide about the
@@ -162,7 +187,9 @@ combination:
 `@P` means project knowledge and `@G` means global memory. Multiple addresses form
 an explicit read set. Named links get their own `@NAME` address, as shown below.
 
-To compile existing project documents without blocking the conversation:
+Only select documents you can share with your configured model provider.
+Guarded mode limits what Engram retains, not what the model can read.
+To request background compilation:
 
 ```text
 /engram queue README.md docs/architecture.md docs/runbook.md
@@ -213,8 +240,9 @@ project or bundle without copying it:
 ```
 
 The link name becomes its address: `@runbooks` in this example. Repeated
-addresses select an explicit combination; `@L` selects every configured link, and
-`@A` selects the project, initialized global memory, and every configured link.
+project, global or named link addresses form an explicit read set. Use `@L`
+alone for every configured link, or `@A` alone for the project, initialized
+global memory, and every configured link.
 The long forms of the built-in addresses are `@project`, `@global`, `@linked`, and
 `@all`. An unavailable configured link fails visibly instead of being omitted from
 an aggregate.

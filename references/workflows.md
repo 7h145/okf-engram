@@ -1,7 +1,13 @@
 # Engram workflows
 
-Deterministic examples use an explicit canonical corpus context and return JSON
-unless `--output-format text` is explicit. Artifact, job, source-file, wiring, and
+Deterministic examples return JSON unless `--output-format text` is explicit.
+For composed reads, use one or more `--corpus-context project|global` or
+`--linked-corpus-name NAME` selectors in the preferred order. A link can stand
+alone. Alternatively use `--corpus-read-set linked` (all configured links) or
+`--corpus-read-set all` (project, initialized global, and all links) by itself.
+Never mix an aggregate with another selector.
+
+Artifact, job, source-file, wiring, and
 inferred-memory workflows are project-only. Explicit memory and recall may select
 global context; no workflow falls back between contexts.
 
@@ -21,9 +27,11 @@ nested instruction files.
 
 ## Sensitive-data mode
 
-Query `policy project sensitive-data status --corpus-context project` or `policy
-global sensitive-data status --corpus-context global` before semantic persistence
-or retrieval, for every selected corpus. Missing or invalid state is guarded and
+Check each selected policy before semantic persistence or retrieval. For built-ins
+use `policy project sensitive-data status --corpus-context project` or `policy
+global sensitive-data status --corpus-context global`. For linked reads, consult
+`corpus links list --corpus-context project` for each selected link's policy.
+Missing or invalid state is guarded and
 denies sensitive storage. Explicit `allow` selects unguarded mode for one corpus;
 `deny` restores guarded mode for subsequent operations without deleting old
 content. In mixed recall, policy follows each supplying corpus. The monotonic
@@ -146,9 +154,9 @@ automatic inference remains disabled.
 
 ## Recall
 
-The canonical semantic intent is `memory recall --recall-question TEXT` with one
-or more unique project/global contexts. Read every selected policy, then use one
-bounded multi-context `concepts search`, open only likely concepts through their
+The canonical semantic intent is `memory recall --recall-question TEXT` with
+one explicit or aggregate read set as described above. Read every selected
+policy, then use one bounded multi-context `concepts search`, open only likely concepts through their
 single supplying contexts, follow useful project links, and cite context-qualified
 concept IDs. Equal IDs across corpora are distinct. A selected-context failure
 aborts rather than returning partial fallback. Unguarded mode applies only to
