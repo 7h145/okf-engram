@@ -153,7 +153,9 @@ Every canonical operation identifies its built-in or linked selection:
 --corpus-read-set all|linked
 ```
 
-Read operations may repeat the first two options. The aggregate read-set option is
+Read operations may repeat or mix the first two options, including links alone.
+Omit an unused path option rather than passing an empty argument: an empty
+`--project-root-path` or `--corpus-bundle-path` fails before discovery. The aggregate read-set option is
 mutually exclusive and deterministically expands the human `@all`/`@A` and
 `@linked`/`@L` addresses. Aggregate `corpus locate|status|validate` output always
 uses a `corpora` array, including when expansion selects zero or one corpus;
@@ -314,7 +316,14 @@ score, requested-context order, and concept ID for stable ordering before the to
 limit is applied. Every result includes `corpusContext`; linked results also include
 `corpusLinkName`. Equal concept IDs in separate contexts or links remain distinct.
 Any selected-context failure aborts the operation rather than returning a partial
-fallback. Aggregate `all` does not select global when it is uninitialized, but it
+fallback. Search checks concept and reserved index/log errors, not source
+freshness or index drift. For diagnostics, `concepts list` and `sources
+list|check|inventory` can still return readable project rows on exit 0. Check
+`incomplete` and `issues` before relying on counts or claiming no matches.
+Use `corpus validate` to locate errors. `concepts read --output-format text`
+keeps raw Markdown on stdout and identifies its supplier and hash on stderr.
+
+Aggregate `all` does not select global when it is uninitialized, but it
 does select every configured link, so a broken link still aborts visibly.
 Deprecated concepts are excluded by default.
 Generated indexes and private state are not searched as concepts.
@@ -726,7 +735,9 @@ contracts are in [references/adapter-bridge.md](references/adapter-bridge.md).
 - `PERSISTED_INDEX_STALE`: inspect the persisted mutation and run `corpus
   repair-indexes`. Repair removes an obsolete empty group only when its index and
   directory are entirely Engram-generated; human or additional content is
-  preserved.
+  preserved. Only standalone index markers delimit managed content. Repair
+  also escapes literal marker comments in older generated rows without
+  modifying the underlying concepts.
 - Reconcile changed or missing source evidence before conditional updates.
 - Use `jobs retry` only for unchanged failed or cancelled work. Reconcile
   `needs-review`, acknowledge inferred-memory results, then clean explicitly.

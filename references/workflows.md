@@ -185,7 +185,9 @@ inventory [--concept-id]` for grouped exact resources, including non-local
 and digestless references. Inventory reports reference/concept/source IDs,
 expected digests, selectors, live state, and aggregate Git state without fetching
 URL/URN values. Keep conflicts, malformed metadata, and invalid claims visible;
-`not-checkable` means neither missing nor unchanged.
+`not-checkable` means neither missing nor unchanged. When `incomplete` is true,
+report `issues` before any rows. Counts exclude unreadable concepts, even on
+exit 0; validate the corpus before relying on them.
 
 ## Correction and deletion
 

@@ -73,7 +73,10 @@ selector:
 Selectors help a reader locate supporting material but do not prove byte
 identity. Supported selectors are:
 
-- `heading`: a Markdown ATX heading and its section;
+- `heading`: an ATX heading starting in column one and its section. Ignore
+  heading-like lines inside backtick or tilde fences indented up to three spaces.
+  This is a line selector, not a full Markdown parser; use `lines` for nested
+  lists or block quotes;
 - `lines`: one-based inclusive `N` or `N-M` text lines;
 - `page`: a one-based PDF page (image-only pages report `ocr-required`);
 - `sheet`: `Sheet name` or `Sheet name!A1:D20` in an XLSX workbook.

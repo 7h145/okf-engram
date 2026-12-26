@@ -449,13 +449,20 @@ node <skill-dir>/scripts/engram.mjs concepts read \
 Merge only bounded result envelopes, then open only likely concepts from their
 supplying knowledge base. Preserve `corpusContext` and `corpusLinkName` on every
 linked result and citation. Equal IDs in different contexts or links are distinct.
-Search includes Memory and every other concept type in project and linked contexts;
+Use selectors in the requested order; that order breaks score ties before the
+result limit. Search includes Memory and every other concept type in project and linked contexts;
 the global profile permits only explicit Memory. Deprecated concepts are excluded
 unless `--include-deprecated` is explicit. A selected but missing or invalid
 knowledge base fails the operation. The sole absence rule is aggregate `all`, which
 never selects global when it is uninitialized; it still selects every configured
 link, including one whose target has become unavailable. Never silently drop an
 explicit selection or configured link.
+
+For diagnostic `concepts list` and `sources list|check|inventory`, always check
+`incomplete` and `issues`. If coverage is incomplete, report that first, identify
+the affected concepts and suggest `corpus validate`. Never present a partial
+count as a total or an empty result as evidence of absence.
+
 Apply guarded or unguarded handling independently to content supplied by each
 corpus. In guarded mode, do not intentionally reproduce sensitive values found in
 knowledge written during an earlier unguarded period; this is best-effort behavior,
