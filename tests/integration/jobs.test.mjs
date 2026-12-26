@@ -306,7 +306,11 @@ test("job listings reject an unsafe jobs root without following it", async (t) =
   t.after(() => fs.rm(outside, { recursive: true, force: true }));
   const options = ["--corpus-context", "project", "--project-root-path", root];
   await fs.symlink(outside, jobs);
-  for (const args of [["jobs", "list"], ["jobs", "results", "list"]]) {
+  for (const args of [
+    ["jobs", "list"],
+    ["jobs", "results", "list"],
+    ["jobs", "show", "--job-id", "job-00000000-aaaaaaaaaaaa", "--summary"],
+  ]) {
     const result = await run([...args, ...options]);
     assert.equal(result.code, 9, result.stderr);
     assert.equal(JSON.parse(result.stderr).error, "UNSAFE_PATH");
@@ -593,6 +597,52 @@ test("the active queue runner discovers a batch enqueued while it is working", a
   assert.equal(coalesced.code, 0, coalesced.stderr);
   assert.deepEqual((await fs.readFile(invocations, "utf8")).trim().split("\n"), [first.jobId, laterJob.jobId]);
   assert.equal((await waitForState(root, laterJob.jobId, "completed")).state.state, "completed");
+});
+
+test("jobs show --summary omits private inputs and diagnostics while full inspection stays available", async (t) => {
+  const root = await project(t);
+  const queued = parse(await enqueue(root, ["--ingest-instruction", "PRIVATE_INSTRUCTION"]));
+  const options = ["--corpus-context", "project", "--project-root-path", root, "--job-id", queued.jobId];
+  const cancelled = await run(["jobs", "cancel", ...options]);
+  assert.equal(cancelled.code, 0, cancelled.stderr);
+  const resultPath = path.join(queued.jobDirectoryPath, "result.json");
+  const result = JSON.parse(await fs.readFile(resultPath, "utf8"));
+  result.error = { message: "PRIVATE_ERROR" };
+  result.worker = { error: "PRIVATE_WORKER_TRACE" };
+  result.warnings = ["PRIVATE_WARNING"];
+  await fs.writeFile(resultPath, JSON.stringify(result));
+
+  const full = parse(await run(["jobs", "show", ...options])).job;
+  assert.equal(full.capsule.request.instruction, "PRIVATE_INSTRUCTION");
+  assert.equal(full.result.error.message, "PRIVATE_ERROR");
+  const summary = await run(["jobs", "show", ...options, "--summary"]);
+  assert.equal(summary.code, 0, summary.stderr);
+  assert.deepEqual(parse(summary).job, {
+    jobId: queued.jobId,
+    kind: "artifact-ingest",
+    state: "cancelled",
+    displayState: "cancelled",
+    sourceCount: 1,
+    attempt: 1,
+    createdAt: full.capsule.createdAt,
+    updatedAt: full.state.updatedAt,
+    stale: false,
+    result: { state: "cancelled", changes: 0, reason: "cancelled-before-start", finishedAt: result.finishedAt },
+  });
+  assert.doesNotMatch(summary.stdout, /PRIVATE_|capsule|bundleSnapshot|decision\.md/);
+
+  result.reason = "PRIVATE_REASON";
+  result.finishedAt = "PRIVATE_TIMESTAMP";
+  await fs.writeFile(resultPath, JSON.stringify(result));
+  const text = await run(["jobs", "show", ...options, "--summary", "--output-format", "text"]);
+  assert.equal(text.code, 0, text.stderr);
+  assert.match(text.stdout, /state: cancelled/);
+  assert.doesNotMatch(text.stdout, /PRIVATE_|capsule|bundleSnapshot|decision\.md/);
+  await fs.writeFile(resultPath, "PRIVATE_BROKEN_JSON");
+  const malformed = await run(["jobs", "show", ...options, "--summary"]);
+  assert.equal(malformed.code, 4);
+  assert.doesNotMatch(malformed.stderr, /PRIVATE_/);
+  assert.equal((await run(["jobs", "cancel", ...options, "--summary"])).code, 2);
 });
 
 test("M3a queued cancellation prevents execution and safe retry requeues unchanged input", async (t) => {

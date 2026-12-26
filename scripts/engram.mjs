@@ -216,7 +216,8 @@ Jobs — durable lifecycle management for deferred semantic work.
                               [--worker-thinking-level LEVEL]
                               [--worker-timeout-seconds INTEGER]
   [D] jobs list               --corpus-context project [--job-state STATE]
-  [D] jobs show               --corpus-context project --job-id ID
+  [D] jobs show               --corpus-context project --job-id ID [--summary]
+                              Use --summary for status. Without it, show includes private job inputs.
   [D] jobs run                --corpus-context project --job-id ID
   [D] jobs run-all-queued     --corpus-context project --confirm-run-all-queued
   [D] jobs cancel             --corpus-context project --job-id ID
@@ -1390,6 +1391,7 @@ async function main(rawArgs = process.argv.slice(2)) {
         }
         const jobId = takeOption(args, "--job-id");
         const jobState = takeOption(args, "--job-state");
+        const summary = operation === "show" && takeOption(args, "--summary", { boolean: true });
         const confirmRunAll = takeOption(args, "--confirm-run-all-queued", { boolean: true });
         const confirmDeletion = takeOption(args, "--confirm-job-state-deletion", { boolean: true });
         const confirmReconciled = takeOption(args, "--confirm-reconciled", { boolean: true });
@@ -1406,9 +1408,9 @@ async function main(rawArgs = process.argv.slice(2)) {
           if (
             !jobId || jobState || confirmRunAll || confirmDeletion || confirmReconciled || confirmInvalidDeletion || confirmTidy
           ) {
-            throw errors.usage("jobs show requires only --job-id and corpus options");
+            throw errors.usage("jobs show requires --job-id and corpus options; --summary is optional");
           }
-          result = await inspectJobs(resolved.context, jobId);
+          result = await inspectJobs(resolved.context, jobId, { summary });
         } else if (operation === "run") {
           if (
             !jobId || jobState || confirmRunAll || confirmDeletion || confirmReconciled || confirmInvalidDeletion || confirmTidy

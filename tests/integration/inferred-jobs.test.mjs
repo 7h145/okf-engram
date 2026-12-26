@@ -285,6 +285,27 @@ test("M3b1 writes a bounded private candidate capsule with stable cross-origin i
   assert.equal(result.code, 4);
 });
 
+test("jobs show --summary reports inferred status without claim, evidence or conversation references", async (t) => {
+  const root = await project(t);
+  const policy = await enable(root);
+  const queued = parse(await enqueueCandidate(root, policy.generation, {
+    claim: "PRIVATE_CLAIM",
+    evidence: "PRIVATE_EVIDENCE",
+    contextRefs: ["session:PRIVATE_REFERENCE"],
+  }));
+  const options = ["--corpus-context", "project", "--project-root-path", root, "--job-id", queued.jobId];
+  const waiting = await run(["jobs", "show", "--summary", ...options]);
+  assert.equal(waiting.code, 0, waiting.stderr);
+  assert.equal(parse(waiting).job.displayState, "waiting");
+  assert.doesNotMatch(waiting.stdout, /PRIVATE_|capsule|claim|evidence|contextRefs/);
+  const cancelled = await run(["jobs", "cancel", ...options]);
+  assert.equal(cancelled.code, 0, cancelled.stderr);
+  const summary = await run(["jobs", "show", "--summary", ...options]);
+  assert.equal(summary.code, 0, summary.stderr);
+  assert.equal(parse(summary).job.result.candidateStatus, "discarded");
+  assert.doesNotMatch(summary.stdout, /PRIVATE_|capsule|claim|evidence|contextRefs|note/);
+});
+
 test("M3b1 rejects obvious secrets and coordinator relabeling before persistence", async (t) => {
   const root = await project(t);
   const policy = await enable(root);

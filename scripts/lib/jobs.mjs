@@ -171,10 +171,12 @@ async function readJsonFile(file, label, { optional = false, maxBytes = 1024 * 1
   }
   if (!stat.isFile()) throw errors.unsafePath(`${label} is not a regular file: ${file}`);
   if (stat.size > maxBytes) throw errors.validation(`${label} exceeds ${maxBytes} bytes`);
+  const text = await fs.readFile(file, "utf8");
   try {
-    return JSON.parse(await fs.readFile(file, "utf8"));
-  } catch (error) {
-    throw errors.validation(`Malformed ${label}: ${error.message}`);
+    return JSON.parse(text);
+  } catch {
+    // JSON parser diagnostics can quote the private input.
+    throw errors.validation(`Malformed ${label}`);
   }
 }
 
@@ -1028,6 +1030,37 @@ export async function setProjectAutomaticMemoryPolicy(context, value) {
   return { ...status, invalidated };
 }
 
+// Result records can contain arbitrary text. Only expose known operational codes.
+const SUMMARY_REASONS = new Set([
+  "automatic-memory-disabled",
+  "automatic-memory-disabled-before-start",
+  "automatic-memory-policy-changed",
+  "cancelled-after-bundle-change",
+  "cancelled-before-start",
+  "cancelled-before-worker-start",
+  "cancelled-by-user",
+  "guarded-before-start",
+  "invalid-worker-report",
+  "missing-worker-report",
+  "policy-changed-after-bundle-change",
+  "source-drift",
+  "state-update-failed",
+  "unreported-bundle-change",
+  "worker-disappeared",
+  "worker-disappeared-after-bundle-change",
+  "worker-failed",
+  "worker-output-limit",
+  "worker-result-needs-review",
+  "worker-start-failed",
+  "worker-stderr-limit",
+  "worker-timeout",
+  "worker-unavailable",
+]);
+
+function summaryTimestamp(value) {
+  return typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value) ? value : undefined;
+}
+
 function stateSummary(job, stale = false) {
   return {
     jobId: job.capsule.jobId,
@@ -1040,15 +1073,16 @@ function stateSummary(job, stale = false) {
     batchSize: job.state.batch?.total,
     sourceCount: job.capsule.kind === "artifact-ingest" ? job.capsule.request.resources.length : undefined,
     attempt: job.state.attempt,
-    createdAt: job.capsule.createdAt,
-    updatedAt: job.state.updatedAt,
+    createdAt: summaryTimestamp(job.capsule.createdAt),
+    updatedAt: summaryTimestamp(job.state.updatedAt),
     stale,
     result: job.result
       ? {
           state: job.result.state,
-          changes: job.result.changes?.length ?? 0,
-          reason: job.result.reason,
-          finishedAt: job.result.finishedAt,
+          changes: job.result.changes.length,
+          reason: SUMMARY_REASONS.has(job.result.reason) ? job.result.reason : undefined,
+          candidateStatus: job.capsule.kind === "inferred-memory" ? job.result.candidate.status : undefined,
+          finishedAt: summaryTimestamp(job.result.finishedAt),
         }
       : undefined,
   };
@@ -1063,8 +1097,10 @@ export async function inspectJobs(context, jobId, options = {}) {
   requireInitialized(context);
   if (options.state && !STATES.has(options.state)) throw errors.validation(`Unknown job state: ${options.state}`);
   if (jobId) {
+    await inspectJobsRoot(context);
     const job = await readJob(context, jobId);
-    return { job: { ...job, state: job.state, stale: stateLooksStale(job.state) }, issues: [] };
+    const stale = stateLooksStale(job.state);
+    return { job: options.summary ? stateSummary(job, stale) : { ...job, stale }, issues: [] };
   }
   const listed = await listJobIds(context);
   const allJobs = [];
@@ -1079,7 +1115,7 @@ export async function inspectJobs(context, jobId, options = {}) {
   }
   allJobs.sort(
     (a, b) =>
-      a.createdAt.localeCompare(b.createdAt) ||
+      (a.createdAt ?? "").localeCompare(b.createdAt ?? "") ||
       (a.batchPart ?? 0) - (b.batchPart ?? 0) ||
       a.jobId.localeCompare(b.jobId),
   );
