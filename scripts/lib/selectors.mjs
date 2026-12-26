@@ -143,9 +143,11 @@ async function selectPdfPage(bytes, selector) {
         return { promise, resolve, reject };
       };
     }
-    const { getDocument } = await import("pdfjs-dist/build/pdf.mjs");
+    const { getDocument, VerbosityLevel } = await import("pdfjs-dist/build/pdf.mjs");
     document = await getDocument({
       data: new Uint8Array(bytes),
+      // PDF.js sends recovery warnings to stdout, which must contain only the CLI result.
+      verbosity: VerbosityLevel.ERRORS,
       isEvalSupported: false,
       useSystemFonts: true,
     }).promise;
