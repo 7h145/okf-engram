@@ -21,6 +21,14 @@ export function splitFrontmatter(text, source = "document") {
   return { yamlText, body };
 }
 
+// Parser messages can quote private frontmatter. Report file coordinates instead.
+export function yamlErrorLocation(error) {
+  const position = error.linePos?.[0];
+  return position
+    ? `${error.code} at line ${position.line + 1}, column ${position.col}`
+    : error.code;
+}
+
 export function parseConcept(text, source = "document") {
   const { yamlText, body } = splitFrontmatter(text, source);
   const yaml = parseYamlDocument(yamlText, {
@@ -29,15 +37,15 @@ export function parseConcept(text, source = "document") {
     uniqueKeys: true,
   });
   if (yaml.errors.length) {
-    throw errors.validation(`${source}: invalid YAML: ${yaml.errors[0].message}`, {
-      errors: yaml.errors.map((error) => error.message),
+    throw errors.validation(`${source}: invalid YAML: ${yamlErrorLocation(yaml.errors[0])}`, {
+      errors: yaml.errors.map(yamlErrorLocation),
     });
   }
   let data;
   try {
     data = yaml.toJS({ maxAliasCount: 50 });
-  } catch (error) {
-    throw errors.validation(`${source}: invalid YAML: ${error.message}`);
+  } catch {
+    throw errors.validation(`${source}: invalid YAML: could not resolve values or aliases`);
   }
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     throw errors.validation(`${source}: frontmatter must be a mapping`);

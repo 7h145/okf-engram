@@ -95,6 +95,20 @@ Still searchable.
   assert.equal(JSON.parse(result.stdout).results[0].id, "bad-sources");
 });
 
+test("YAML diagnostics locate errors without quoting concept or index content", async (t) => {
+  const { root, bundle } = await project(t);
+  const options = ["--corpus-context", "project", "--project-root-path", root];
+  const malformed = "---\ntype: Note\ntype: PRIVATE-VALUE\n---\nBody\n";
+  for (const name of ["bad.md", "index.md"]) await fs.writeFile(path.join(bundle, name), malformed);
+  for (const command of [["concepts", "read", "--concept-id", "bad"], ["corpus", "validate"]]) {
+    const result = await run([...command, ...options]);
+    assert.equal(result.code, 4);
+    const output = result.stdout + result.stderr;
+    assert.match(output, /DUPLICATE_KEY at line 3, column 1/);
+    assert.doesNotMatch(output, /PRIVATE-VALUE/);
+  }
+});
+
 test("R4 malformed root index is a conformance error and fix never overwrites it", async (t) => {
   const { root, bundle } = await project(t);
   const index = path.join(bundle, "index.md");
