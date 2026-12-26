@@ -203,6 +203,9 @@ existing batch may return previous results rather than scheduling new work.
 Successful jobs automatically drop bulky compiler traces after preserving their
 compact result. `/engram tidy` previews and, after confirmation, removes completed
 or broken private job metadata; it never changes knowledge or source files.
+After a project move, jobs tied to the old location are protected and skipped.
+Use `/engram jobs` to see which ones need attention. Restore the original
+location or reconcile them manually; Engram won't replay them elsewhere.
 
 ### Pi example: everyday use
 

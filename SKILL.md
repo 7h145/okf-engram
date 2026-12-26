@@ -198,7 +198,7 @@ mutations accept exactly one writable `@project`/`@P` or `@global`/`@G` address.
 | `inventory` | `sources inventory --corpus-context project` | Diagnose project provenance and source state. |
 | `ingest FILE...` | `knowledge ingest --source-resource ...` | Ingest project data in the foreground when immediate work is wanted or background work is unavailable. |
 | `queue FILE...` | `jobs enqueue artifact-ingest-batch --source-resource ...` | Ingest project data asynchronously and return control quickly. |
-| `jobs [JOB_ID]` | `jobs list` or `jobs show --job-id JOB_ID` | See all project work or inspect one job. |
+| `jobs [JOB_ID]` | `jobs list` or `jobs show --job-id JOB_ID --summary` | See all project work or inspect one job. |
 | `tidy` | preview `jobs tidy`, then after confirmation repeat with `--confirm-private-job-metadata-deletion` | Remove completed or structurally invalid private job metadata without changing knowledge. |
 | `cancel JOB_ID` | `jobs cancel --job-id JOB_ID` | Stop unwanted deferred project work safely. |
 | `[@P\|@G] remove CONCEPT_ID` | guided selected `concepts delete --concept-id CONCEPT_ID` workflow | Deliberately remove one current-tree concept. |
@@ -606,8 +606,15 @@ Inspect compact state without reading private worker traces:
 ```bash
 node <skill-dir>/scripts/engram.mjs jobs list --corpus-context project
 node <skill-dir>/scripts/engram.mjs jobs show \
-  --corpus-context project --job-id <job-id>
+  --corpus-context project --job-id <job-id> --summary
 ```
+
+Always use `--summary` for routine inspection. Full `jobs show` returns private
+instructions, snapshots and possibly inferred evidence. Never open it merely
+to explain a status. Surface `issues` separately: `job-location-mismatch` means
+the stored project or bundle path differs. Do not retry, rebind or discard that
+job. Ask the owner to restore the original location or reconcile it manually.
+Queue draining skips these records and continues with unrelated valid work.
 
 Only one semantic worker runs per canonical bundle. `jobs list` exposes the active
 runner job, batch part/size, source count, and FIFO queue position; canonical
@@ -639,7 +646,7 @@ node <skill-dir>/scripts/engram.mjs jobs discard-invalid \
 ```
 
 Invalid-job discard holds the worker lock, rejects symlinks, and refuses valid
-jobs. It cannot bypass normal terminal, reconciliation, or result-acknowledgement
+or relocated jobs. Tidy also protects jobs with a location mismatch. It cannot bypass normal terminal, reconciliation, or result-acknowledgement
 rules.
 
 For the human `/engram tidy` workflow, first preview the bounded project-wide

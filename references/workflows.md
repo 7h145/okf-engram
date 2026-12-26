@@ -96,7 +96,10 @@ human batch merely to evade an event cap.
 
 Keep JSONL/stderr private. After successful compact result and terminal-state
 persistence, remove those bulky traces automatically; retain them for unsuccessful
-or review-required work. Surface only compact job state/results. Source or corpus
+or review-required work. For a single job use `jobs show --summary` with its ID;
+the full form includes private inputs. Report `job-location-mismatch` separately:
+restore the original location or reconcile manually. Such records are skipped by
+queue draining and protected from tidy and invalid-job discard. Source or corpus
 drift, malformed reports, invalid/index-stale bundles, unreported writes,
 cancellation after writes, and orphaned workers become failed or `needs-review`
 without blind replay. Result persistence precedes terminal state so restart

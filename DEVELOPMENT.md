@@ -584,7 +584,7 @@ node scripts/engram.mjs jobs enqueue artifact-ingest-batch \
   --worker-timeout-seconds 900
 
 node scripts/engram.mjs jobs show \
-  --corpus-context project --job-id <job-id>
+  --corpus-context project --job-id <job-id> --summary
 
 node scripts/engram.mjs jobs run-all-queued \
   --corpus-context project --confirm-run-all-queued
@@ -612,6 +612,17 @@ result and terminal state persistence succeeds; failed, cancelled, and
 state, concept IDs and hashes, coverage, warnings, and review or error reasons. Source drift stops
 only the affected job before worker execution. Jobs are cancellable and never
 blindly replay `needs-review` changes.
+
+Use `jobs show --summary` for routine inspection. It includes state, timing,
+counts and known disposition codes but omits free text, inputs and diagnostics.
+The expert `jobs show` without this flag still returns the **private** full record.
+
+A moved project or bundle can leave intact jobs tied to their original paths.
+`jobs list` and `jobs run-all-queued` report `job-location-mismatch` separately;
+other work still runs. Direct access fails with `VALIDATION_ERROR` and reason
+`location-mismatch`. Neither tidy nor invalid-job discard removes these records.
+Restore the original paths or reconcile manually; never edit a capsule to make
+it run in another project.
 
 Observational `jobs list`, `jobs show`, and `jobs results list` do not create the
 private jobs directory or change its permissions. An initialized project without
