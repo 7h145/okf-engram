@@ -512,10 +512,10 @@ function attachCorpusContext(
   result,
   corpusContext,
   operation,
-  { arrayProperty = "items", corpusLinkName } = {},
+  corpusLinkName,
 ) {
   const reference = { corpusContext, ...(corpusLinkName ? { corpusLinkName } : {}) };
-  if (Array.isArray(result)) return { ...reference, [arrayProperty]: result };
+  if (Array.isArray(result)) return { ...reference, items: result };
   const canonical = canonicalizeResultFields(result, operation);
   if (canonical && typeof canonical === "object") return { ...reference, ...canonical };
   return { ...reference, value: canonical };
@@ -533,6 +533,18 @@ function printCorpusLocation(result) {
   console.log(`Initialized: ${result.initialized ? "yes" : "no"}`);
 }
 
+function corpusLabel(item) {
+  return item.corpusLinkName ? `linked @${item.corpusLinkName}` : item.corpusContext;
+}
+
+function printScanIssues(result) {
+  if (result.incomplete) console.log("Incomplete coverage: concept errors found. Run corpus validate.");
+  for (const issue of result.issues ?? []) {
+    const context = corpusLabel(issue) ?? corpusLabel(result);
+    console.log(`${context}\t${issue.severity}: ${issue.code} at ${JSON.stringify(issue.id ?? issue.path)}`);
+  }
+}
+
 function printText(result, operation) {
   if (operation === "concepts.read") {
     process.stdout.write(result.text);
@@ -540,6 +552,7 @@ function printText(result, operation) {
     return;
   }
   if (operation === "concepts.search") {
+    printScanIssues(result);
     if (!result.results.length) console.log("No matching concepts.");
     for (const item of result.results) {
       const context = item.corpusContext ? `${item.corpusContext}\t` : "";
@@ -548,6 +561,7 @@ function printText(result, operation) {
     return;
   }
   if (operation === "concepts.list") {
+    printScanIssues(result);
     for (const item of result.concepts) console.log(`${item.id}\t${item.type}\t${item.title}`);
     return;
   }
@@ -613,6 +627,7 @@ function printText(result, operation) {
     return;
   }
   if (operation === "sources.list") {
+    printScanIssues(result);
     console.log("STATE\tFILE\tRESOURCE\tCONCEPTS");
     for (const item of result.sourceFiles) {
       console.log(
@@ -630,6 +645,7 @@ function printText(result, operation) {
     return;
   }
   if (operation === "sources.inventory") {
+    printScanIssues(result);
     console.log("STATE\tGIT\tREFS\tRESOURCE\tCONCEPTS");
     for (const item of result.resources) {
       console.log(
@@ -653,10 +669,10 @@ function printText(result, operation) {
 
 function printResult(
   result,
-  { outputFormat, operation, corpusContext, corpusLinkName, arrayProperty } = {},
+  { outputFormat, operation, corpusContext, corpusLinkName } = {},
 ) {
   const contextualResult = corpusContext
-    ? attachCorpusContext(result, corpusContext, operation, { arrayProperty, corpusLinkName })
+    ? attachCorpusContext(result, corpusContext, operation, corpusLinkName)
     : result;
   if (outputFormat === "json") {
     console.log(JSON.stringify(contextualResult, null, 2));
@@ -694,7 +710,6 @@ async function main(rawArgs = process.argv.slice(2)) {
   let result;
   let operation;
   let resolved;
-  let arrayProperty;
 
   switch (domain) {
     case "adapter": {
@@ -1285,10 +1300,7 @@ async function main(rawArgs = process.argv.slice(2)) {
         }
         if (operation === "list") result = await listSourceFiles(resolved.context, conceptId);
         else if (operation === "inventory") result = await inventorySources(resolved.context, conceptId);
-        else {
-          result = await inspectSourceClaims(resolved.context, conceptId);
-          arrayProperty = "sourceClaims";
-        }
+        else result = await inspectSourceClaims(resolved.context, conceptId);
       }
       break;
     }
@@ -1473,7 +1485,6 @@ async function main(rawArgs = process.argv.slice(2)) {
     operation: operationPath,
     corpusContext: resolved?.corpusContext,
     corpusLinkName: resolved?.corpusLinkName,
-    arrayProperty,
   });
   return ["corpus.validate", "corpus.repair-indexes"].includes(operationPath) && !result.valid ? 4 : 0;
 }
