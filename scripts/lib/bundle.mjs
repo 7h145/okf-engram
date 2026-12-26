@@ -348,6 +348,7 @@ export async function writeConcept(context, id, draftText, options = {}) {
     if (options.automaticMemory) {
       await requireAutomaticMemoryEnabledLocked(context, options.policyGeneration);
     }
+    await options.authorizeLocked?.(concept);
     return writeConceptLocked(context, id, concept, options);
   });
 }

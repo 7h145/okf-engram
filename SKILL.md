@@ -577,52 +577,49 @@ sort and deduplicate the resulting local resources, and freeze their digests
 without embedding source bytes. A human queue request may contain up to 256
 sources; the helper partitions it into ordered jobs of at most sixteen sources.
 
-For the human `queue` shortcut, check **both** prerequisites before promising
-background work:
+For the human `queue` shortcut, use a background agent supplied by the active
+harness. **Check before enqueueing.** It must support a fresh context, access
+to this project and helper, cancellation, completion reporting and cleanup.
+For explicit ingest in either knowledge mode an inspectable transcript is fine
+if its audience is no wider and its retention no longer than the foreground
+conversation's. The transcript may contain source text even in guarded mode.
+Do not require a separate console client. A raw `tmux` executable alone is not
+a managed runner. Never improvise an untracked process.
 
-1. The harness must own the runner, its private output, cancellation and cleanup.
-   A raw `tmux` executable alone is not a managed runner. Neither is a subagent
-   with a visible transcript. Never improvise an untracked background process.
-2. The runner must have a trusted, configured console `pi` worker in the same
-   environment. Use `--require-worker` on the batch enqueue below. It checks for
-   an executable without running it; it cannot check credentials or model access.
-
-If either prerequisite is missing (including enqueue rejection with
-`details.reason: worker-unavailable`), explain the fallback and perform foreground
+If no suitable worker is available, explain the fallback and perform foreground
 `knowledge ingest` instead, without enqueueing. This background-else-foreground
-rule applies only to the shortcut. Do not retry other errors as foreground work
-or ingest again if a job might already be running. A literal canonical enqueue
-may omit `--require-worker` and wait for an explicit run on a worker host.
+rule applies only to the shortcut. Never fall back after accepting work or if
+acceptance is uncertain. Literal canonical enqueue may wait for a later run.
 
 ```bash
 node <skill-dir>/scripts/engram.mjs jobs enqueue artifact-ingest-batch \
-  --corpus-context project --require-worker \
+  --corpus-context project --harness-worker \
   --source-resource project:docs/architecture.md \
   --source-resource project:docs/runbook.md \
-  --ingest-instruction "Compile accepted architecture and operational constraints." \
-  --worker-model-id <provider/model> \
-  --worker-thinking-level off \
-  --worker-timeout-seconds 900
+  --ingest-instruction "Compile accepted architecture and operational constraints."
 ```
 
 Report the batch ID and each job's actual ID, state and duplicate flag. An
 `already-recorded` batch has no runner command: report the existing outcomes
 and stop. Do not retry cancelled or failed work implicitly.
 
-Launch the single returned `runnerCommand` through the managed runner as an
-argument array (no shell interpolation). Never launch one runner per partition.
-If launch fails, report the queued IDs and offer cancellation; do not ingest twice.
-The runner drains queued jobs serially through the corpus-wide worker lock. Each
-worker receives the sensitive-data mode effective when that job begins; queued
-work does not preserve an earlier permission to store secrets. Do not use an
-invisible untracked shell process. Return control without polling: do not sleep,
-read runner logs, or inspect jobs after launch unless the user explicitly asks to
-debug. Inspect state/results at a later natural boundary.
+Give **one** fresh background agent the returned `claimCommand` array, absolute
+skill path and this task: “Follow `references/harness-worker.md` from this skill
+for the supplied claim command only. Return only compact outcomes.” Do not
+forward the conversation or execute the claim in the foreground: the response
+contains worker input. Never launch one runner per partition. The helper does
+not launch the agent. If launch fails or another worker is busy, report the
+waiting IDs and offer later dispatch or cancellation, not a second ingest.
+Return control without polling: do not sleep, read runner logs, or inspect jobs
+after launch unless explicitly debugging. Inspect results at a later boundary.
 
-When explicitly running jobs, check `processed` states, reasons, `remaining` and
-`issues`. Exit 0 means the runner returned, not that every job succeeded. A
-missing executable leaves eligible work queued; cancel or run it where the
-worker is available. `jobs run-all-queued --confirm-run-all-queued` blocks.
+For an existing, explicitly configured console Pi integration only, use
+`--require-worker` **instead of** `--harness-worker`. It checks for an executable,
+not credentials. Launch the single returned `runnerCommand` through its managed
+runner as an argument array. Only `worker-unavailable` before enqueue allows the
+shortcut fallback. `jobs run` and `jobs run-all-queued --confirm-run-all-queued`
+use that optional console path and block. Check `processed`, `remaining` and
+`issues`; exit 0 does not imply successful jobs.
 
 Inspect compact state without reading private worker traces:
 
@@ -641,19 +638,18 @@ Queue draining skips these records and continues with unrelated valid work.
 
 Only one semantic worker runs per canonical bundle. `jobs list` exposes the active
 runner job, batch part/size, source count, and FIFO queue position; canonical
-`queued` state is presented to people as `waiting`. A batch runner discovers newly
-queued work between jobs and serially establishes a current corpus baseline,
-searches current concepts, and uses conditional writes for each partition. Source
-drift still stops only the affected job before worker execution. Do not manually
-split a supported human batch or launch competing per-job runners. Failed/cancelled
-work may use `jobs retry`;
-changed sources/bundles require reconciliation, and `needs-review` is never blindly
-replayed.
+`queued` state is presented to people as `waiting`. Native workers process only
+the authorized IDs in queue order. Each partition gets a fresh execution
+baseline and the project mode effective at claim. Do not manually split a
+supported batch. Source drift stops the affected job. For `cancel`, issue
+`jobs cancel` first; also ask the harness to stop the matching worker, if known.
+An expired harness attempt is stale until finish or the next claim/run settles
+it. A stopped agent is not proof of cancellation. Use `jobs retry` only after
+reconciling unchanged failed/cancelled work. Never replay `needs-review`.
 
-Successful workers automatically remove their bulky event and stderr traces after
-the compact result and terminal state are safely persisted. Failed, cancelled, and
-`needs-review` jobs retain diagnostics. Compact terminal operational state persists
-until explicit cleanup:
+Harness transcripts are managed by the harness. Console workers remove bulky
+event and stderr traces after successful result and state persistence; other
+outcomes retain diagnostics. Compact operational state persists until cleanup:
 
 ```bash
 node <skill-dir>/scripts/engram.mjs jobs clean \
@@ -759,13 +755,14 @@ conflict is uncertain. In guarded mode discard sensitive candidates. In unguarde
 mode sensitive candidates are eligible under the same durability, scope, evidence,
 and usefulness requirements.
 
-Never compile inferred memory in the foreground. Without a managed runner and
-configured worker, skip opportunistic enqueue. Otherwise submit one bounded
-candidate with the same executable check as for deferred ingest:
+Never compile inferred memory in the foreground. Use only a **private**
+background agent without an inspectable transcript. If none is available,
+skip opportunistic enqueue. The explicit-ingest exception does not apply.
+Submit one bounded candidate:
 
 ```bash
 node <skill-dir>/scripts/engram.mjs jobs enqueue inferred-memory \
-  --corpus-context project --require-worker \
+  --corpus-context project --harness-worker \
   --memory-claim "One durable project claim." \
   --memory-evidence "The concise supporting statement." \
   --conversation-context-reference "session:opaque/entry:opaque" \
@@ -774,12 +771,15 @@ node <skill-dir>/scripts/engram.mjs jobs enqueue inferred-memory \
 
 The helper rechecks policy under the bundle lock, rejects stale generations,
 deduplicates normalized claims and reports the actual state. `queued` does not
-mean remembered. Launch a returned `workerCommand` only for queued work. Never
-retry a duplicate terminal candidate or bypass a worker or policy rejection.
+mean remembered. For queued work only, delegate `claimCommand` to the private
+worker using the [native worker instructions](references/harness-worker.md).
+Never retry a duplicate terminal candidate or bypass a policy rejection.
 
 The compiler searches first and stores at most one verified inferred Memory,
-discards the candidate, or returns `needs-review`. Every accepted worker write
-uses:
+discards the candidate, or returns `needs-review`. Native `jobs write` enforces
+the original generation. An explicitly configured private console runner instead
+uses `--require-worker` on enqueue and launches `workerCommand` for queued work.
+Its writes use:
 
 ```text
 concepts write --write-mode automatic-inferred-memory \

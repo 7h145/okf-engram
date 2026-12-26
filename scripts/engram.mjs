@@ -45,6 +45,10 @@ import {
   cancelJob,
   retryJob,
   runJobs,
+  harnessDispatch,
+  claimHarnessJob,
+  writeHarnessConcept,
+  finishHarnessJob,
   setProjectAutomaticMemoryPolicy,
   inspectJobResults,
   acknowledgeJobResult,
@@ -189,8 +193,9 @@ Sources — project/explicit-bundle evidence capture, reopening, and freshness c
       not source-file access or deterministic redaction.
 
 Jobs — durable lifecycle management for deferred semantic work.
-      All enqueue operations accept --require-worker to check for an executable
-      console Pi before recording work. This does not start a worker.
+      All enqueue operations accept --harness-worker for a native claimCommand,
+      or --require-worker to check for the optional console Pi runner on PATH.
+      Neither option starts a worker. Plain enqueue can wait for a later run.
   [D] jobs enqueue artifact-ingest
                               --corpus-context project
                               --source-resource RESOURCE... (1–16)
@@ -217,6 +222,15 @@ Jobs — durable lifecycle management for deferred semantic work.
   [D] jobs list               --corpus-context project [--job-state STATE]
   [D] jobs show               --corpus-context project --job-id ID [--summary]
                               Use --summary for status. Without it, show includes private job inputs.
+      Native worker only: claim returns private input. Pass the same job ID and
+      attempt on every write and finish. See references/harness-worker.md.
+  [D] jobs claim artifact-ingest|inferred-memory
+                              --corpus-context project --job-id ID [--job-id ID ...]
+  [D] jobs write              --corpus-context project --job-id ID --job-attempt N
+                              --concept-id ID --document-file-path PATH
+                              [--expected-current-sha256 SHA256]
+  [D] jobs finish             --corpus-context project --job-id ID --job-attempt N
+      Only run and run-all-queued use the optional console Pi runner:
   [D] jobs run                --corpus-context project --job-id ID
   [D] jobs run-all-queued     --corpus-context project --confirm-run-all-queued
   [D] jobs cancel             --corpus-context project --job-id ID
@@ -495,7 +509,7 @@ function canonicalizeResultFields(value, operation) {
   if (result.sensitiveData && typeof result.sensitiveData === "object") {
     result.sensitiveData = canonicalizeResultFields(result.sensitiveData, "policy.project.sensitive-data.status");
   }
-  if (operation.startsWith("concepts.")) renameResultField(result, "path", "conceptFilePath");
+  if (operation.startsWith("concepts.") || operation === "jobs.write") renameResultField(result, "path", "conceptFilePath");
   if (operation.startsWith("wiring.project.")) renameResultField(result, "path", "projectInstructionsFilePath");
   if (operation === "sources.digest" || operation === "sources.capture") {
     renameResultField(result, "path", "sourceFilePath");
@@ -1329,6 +1343,8 @@ async function main(rawArgs = process.argv.slice(2)) {
         ]);
         operation = `enqueue.${kind}`;
         const requireWorker = takeOption(args, "--require-worker", { boolean: true });
+        const harnessWorker = takeOption(args, "--harness-worker", { boolean: true });
+        if (requireWorker && harnessWorker) throw errors.usage("Choose --harness-worker or --require-worker, not both");
         const sourceResources = takeOptions(args, "--source-resource");
         const ingestInstruction = takeOption(args, "--ingest-instruction");
         const workerModelId = takeOption(args, "--worker-model-id");
@@ -1394,6 +1410,31 @@ async function main(rawArgs = process.argv.slice(2)) {
               runtimeSeconds: workerTimeoutSeconds,
             },
           );
+        }
+        if (harnessWorker) result = harnessDispatch(resolved.context, kind, result);
+      } else if (first === "claim") {
+        const kind = requireOperation(args, "jobs claim", ["artifact-ingest", "inferred-memory"]);
+        operation = `claim.${kind}`;
+        const ids = takeOptions(args, "--job-id");
+        resolved = await resolveCorpus(args, { projectOnly: true, allowBundleOverride: false });
+        requireNoArguments(args);
+        result = await claimHarnessJob(resolved.context, kind, ids);
+      } else if (first === "write" || first === "finish") {
+        operation = first;
+        const jobId = takeOption(args, "--job-id");
+        const attempt = parseInteger(takeOption(args, "--job-attempt"), "--job-attempt", { minimum: 1 });
+        if (!jobId) throw errors.usage(`jobs ${first} requires --job-id`);
+        resolved = await resolveCorpus(args, { projectOnly: true, allowBundleOverride: false });
+        if (first === "write") {
+          const id = takeOption(args, "--concept-id");
+          const file = takeOption(args, "--document-file-path");
+          const expectedCurrentSha256 = takeOption(args, "--expected-current-sha256");
+          requireNoArguments(args);
+          if (!id || !file) throw errors.usage("jobs write requires --concept-id and --document-file-path");
+          result = await writeHarnessConcept(resolved.context, jobId, attempt, { id, file, expectedCurrentSha256 });
+        } else {
+          requireNoArguments(args);
+          result = await finishHarnessJob(resolved.context, jobId, attempt);
         }
       } else if (first === "results") {
         const action = requireOperation(args, "jobs results", ["list", "acknowledge"]);

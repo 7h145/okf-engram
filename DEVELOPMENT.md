@@ -6,10 +6,9 @@ persistence rules, and development workflow. Start with [README.md](README.md) f
 the user-facing overview and first-use examples.
 
 Engram aims to be a portable Agent Skill. Its skill contract, OKF corpus, and
-Node.js helper do not depend on Pi, but Pi is the currently tested target and the
-source of the client-specific installation, prompt-command, package, background
-runner, and verification examples in this document. Operation in other Agent
-Skills clients is intended but not yet tested.
+native worker protocol do not depend on Pi. The optional console runner, Pi
+installation, prompt transport and package verification are client-specific.
+Check actual delegation and transcript handling in each target harness.
 
 The normative agent behavior is in [SKILL.md](SKILL.md). The detailed semantic
 workflows and OKF authoring profile are in
@@ -55,6 +54,7 @@ references/okf-profile.md        Engram's OKF v0.2 profile
 references/compilation-protocol.md
                                  mandatory artifact compilation protocol
 references/workflows.md          detailed semantic workflows
+references/harness-worker.md      native background agent instructions
 references/adapter-bridge.md      package discovery and adapter protocol contract
 tests/unit/                      format and algorithm tests
 tests/integration/               command and lifecycle tests
@@ -571,63 +571,89 @@ heuristic and cannot be promised complete.
 
 ## Deferred artifact ingest
 
-The human `/engram queue` command resolves, sorts, deduplicates, and freezes up to
-256 local sources, partitions them into ordered jobs of at most sixteen sources,
-and launches one returned runner command through an available agent-owned
-background mechanism. A raw `tmux` executable does not establish such a mechanism:
-tmux needs an active harness/skill contract for owned names, private output, and
-cleanup. The agent must not improvise generic sessions or shared-temporary logs. If
-no managed runner is available, it reports the fallback and performs foreground
-semantic ingest rather than creating a stranded job.
+The human `/engram queue` shortcut resolves, sorts, deduplicates and freezes up
+to 256 local sources, partitioning them into ordered jobs of at most sixteen.
+Before enqueueing, the agent checks whether the harness can delegate the task,
+report completion and stop the worker. A fresh worker may have a transcript
+inspectable by the foreground audience for no longer than the foreground
+conversation. Otherwise use foreground semantic ingest, explaining the switch
+before creating any jobs. Inferred candidates require private execution and
+never fall back to foreground compilation. A raw `tmux` binary is not a harness.
 
-The helper launches console `pi`, not the caller's interactive session. For
-`queue`, require a trusted worker environment and pass `--require-worker` on
-enqueue. It looks for an executable on absolute `PATH` entries, without starting
-it or testing authentication. Failure returns `VALIDATION_ERROR` with reason
-`worker-unavailable` before saving new jobs. Other errors are not permission
-to retry in the foreground. Literal enqueue can omit the flag for later execution.
-Inferred candidates never fall back to foreground compilation.
-
-Canonical enqueue and inspection examples:
+### Native execution
 
 ```bash
 node scripts/engram.mjs jobs enqueue artifact-ingest-batch \
-  --corpus-context project \
+  --corpus-context project --harness-worker \
   --source-resource project:docs/architecture.md \
   --source-resource project:docs/runbook.md \
-  --ingest-instruction "Compile accepted architecture decisions." \
-  --worker-model-id openrouter/google/gemma-4-31b-it \
-  --worker-timeout-seconds 900
+  --ingest-instruction "Compile accepted architecture decisions."
 
 node scripts/engram.mjs jobs show \
   --corpus-context project --job-id <job-id> --summary
-
-node scripts/engram.mjs jobs run-all-queued \
-  --corpus-context project --confirm-run-all-queued
 
 node scripts/engram.mjs jobs cancel \
   --corpus-context project --job-id <job-id>
 ```
 
-Read each job's state and duplicate flag. Only batches with queued work include
-a `runnerCommand`; an `already-recorded` result needs no launch. Run the returned
-argument array once, never once per partition. If no executable is found at run
-time, eligible work stays queued and the runner exits 4. A later spawn failure
-is `worker-start-failed`. Even on exit 0 inspect `processed` and `issues` for
-individual outcomes: a completed runner does not imply successful jobs. The
-runner drains FIFO work through the corpus-wide worker lock, discovers newly
-queued work, and gives each job a fresh execution-time corpus baseline while
-preserving frozen source digests. Each worker uses the sensitive-data mode
-effective when its model invocation begins.
+`--harness-worker` selects the handoff, not a capability probe. The helper does
+not launch a model. Check each state and duplicate flag. When there is queued
+work, give one fresh agent the returned `claimCommand` argument array and the
+[native worker instructions](references/harness-worker.md). An `already-recorded`
+batch needs no launch. Return control without polling. A failed launch leaves
+work queued: report the IDs and offer cancellation or later dispatch, never a
+second ingest. Respect any requested model and thinking settings in the harness;
+if it cannot provide them, do not claim that it did.
 
-Normal deferred work returns control without inline polling, including no
-post-launch sleeps, log reads, or job inspection unless the user explicitly asks
-to debug. Successful jobs remove their event and stderr traces only after compact
-result and terminal state persistence succeeds; failed, cancelled, and
-`needs-review` jobs retain diagnostics. Foreground results contain only bounded
-state, concept IDs and hashes, coverage, warnings, and review or error reasons.
-Source drift stops only the affected job before worker execution. Jobs are
-cancellable and never blindly replay `needs-review` changes.
+The native worker uses three deterministic operations:
+
+1. `jobs claim artifact-ingest --job-id ID ...` selects the oldest queued job
+   among those IDs, not other users' work or private candidates. Supply at most
+   sixteen IDs (one full batch). A private worker uses `jobs claim inferred-memory
+   --job-id ID` for one candidate. Both require `--corpus-context project` and
+   the original project root. Claim checks the job kind, source digests and
+   policy. Only a running assignment includes the private request. A terminal
+   outcome, such as drift, is not an assignment; `idle` ends the batch.
+2. `jobs write` requires that job ID and `--job-attempt N`. It uses the same
+   draft format, hash precondition and storage code as `concepts write`. It
+   rejects late attempts, changed inputs and revoked permission. For inference
+   it selects the capsule's original generation under the bundle lock.
+3. `jobs finish` requires the same ID and attempt. It compares persisted bytes
+   with the execution baseline, verifies the bounded report, evidence, corpus
+   and indexes, and persists the result before the terminal state. Repeat the
+   same claim command until idle. Never rely on the model's completion message.
+
+Each transition takes the bundle's worker lock. Between commands the running
+state records `harness.mode` and `harness.expiresAt`, using the frozen timeout
+(default 900 seconds). No heartbeat, daemon or persistent connection is needed.
+Only one attempt may own the bundle; `LOCK_TIMEOUT` means leave waiting work
+queued and arrange later dispatch. Do not mix old and new runners concurrently:
+old versions cannot recognize this ownership. Existing capsules, queued jobs,
+results and acknowledgements require no conversion. An explicit claim can also
+select an existing job without changing its inputs.
+
+Cancel in Engram and stop the matching agent in the harness. A stopped agent
+cannot release ownership by itself. After expiry, `jobs list` shows `stale`;
+finish or a subsequent claim/run reconciles the attempt. Cancellation and expiry
+prevent new `jobs write` calls; changes already made require review. There is no
+background reaper. Like the console worker, an agent with filesystem access is
+not sandboxed. The harness, not Engram, controls its transcripts and tool logs.
+
+### Optional console runner
+
+Existing integrations can still use `jobs run --job-id ID` or `jobs run-all-queued
+--confirm-run-all-queued` with `--corpus-context project`. Only this path launches
+console `pi`. `--require-worker` on enqueue checks absolute `PATH` entries for an
+executable without testing authentication. It is mutually exclusive with
+`--harness-worker`. Plain enqueue still supports deferred execution elsewhere.
+Use the returned `workerCommand` or one serial `runnerCommand` for the batch.
+The latter drains FIFO work including new arrivals. Missing executables leave
+eligible jobs queued (`worker-unavailable`, exit 4); spawn failures report
+`worker-start-failed`. Even on exit 0 inspect `processed` and `issues`. Only
+successful jobs automatically remove console event and stderr traces after
+result and terminal-state persistence.
+
+### Inspection and recovery
 
 Use `jobs show --summary` for routine inspection. It includes state, timing,
 counts and known disposition codes but omits free text, inputs and diagnostics.
@@ -677,12 +703,17 @@ unchanged.
 
 ### Opportunistic inferred-memory jobs
 
+Only enqueue if a private worker is available. The native claim must run in
+that private context; an inspectable artifact worker is not sufficient. The
+versioned adapter bridge retains its existing console command and never receives
+native assignments or worker input.
+
 ```bash
 node scripts/engram.mjs policy project automatic-memory status \
   --corpus-context project
 
 node scripts/engram.mjs jobs enqueue inferred-memory \
-  --corpus-context project \
+  --corpus-context project --harness-worker \
   --memory-claim "SQLite is the approved durable local store." \
   --memory-evidence "The user approved SQLite for offline transactional updates." \
   --conversation-context-reference session:opaque/entry:opaque \

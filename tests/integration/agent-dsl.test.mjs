@@ -176,6 +176,12 @@ test("Pi prompt is transport-only and portable routing stays in the skill", asyn
   assert.match(skill, /jobs show --job-id JOB_ID --summary/);
   assert.match(skill, /already-recorded.*no runner command/);
   assert.match(skill, /--require-worker/);
+  assert.match(skill, /jobs enqueue artifact-ingest-batch \\\s+--corpus-context project --harness-worker/);
+  assert.match(skill, /jobs enqueue inferred-memory \\\s+--corpus-context project --harness-worker/);
+  assert.match(skill, /without an inspectable transcript/);
+  assert.match(skill, /background agent the returned `claimCommand`/);
+  assert.match(skill, /without enqueueing/);
+  assert.match(skill, /Never fall back after accepting work/);
   assert.doesNotMatch(prompt, /@[PGLA]\b|\b(?:[PGLA]|project|global|linked|all):/);
   assert.match(skill, /Accept\s+legacy `@project`/);
   assert.match(skill, /Normalize old and new forms together/);
@@ -202,8 +208,8 @@ test("Pi prompt is transport-only and portable routing stays in the skill", asyn
   assert.match(skill, /render the policy\s+line exactly as `Automatic memory: unavailable`, with no appended explanation/);
   assert.match(skill, /Launch the single returned `runnerCommand`/);
   assert.match(skill, /Never launch one runner per partition/);
-  assert.match(skill, /A raw `tmux` executable alone is not a managed\s+runner/);
-  assert.match(skill, /do not sleep,\s+read runner logs, or inspect jobs after launch/);
+  assert.match(skill, /A raw `tmux` executable alone is not\s+a managed\s+runner/);
+  assert.match(skill, /do not sleep,\s+read runner logs, or inspect jobs\s+after launch/);
   assert.match(skill, /preserve the agent\s+client's current project working directory/);
   assert.match(skill, /never invoke them as helper commands/);
   assert.match(skill, /top-level frontmatter fields—never a nested `concept` object/);

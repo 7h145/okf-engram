@@ -77,25 +77,25 @@ settings, and pre-work bundle hashes. It partitions the request into ordered job
 of at most sixteen sources and stores no source bytes or transcript. `queued` is
 not a persistence claim.
 
-For the human `queue` shortcut, check the managed runner and configured console
-`pi` worker, and enqueue with `--require-worker`. If either is unavailable, say
-so and ingest synchronously instead, without saving a job. Never switch to the
-foreground after enqueue. A literal canonical enqueue can omit the check for
-later execution with `jobs run-all-queued --confirm-run-all-queued`. Report each
-job's actual state. Launch one returned command per batch, never per partition;
-`already-recorded` returns no command and does not authorize a retry.
-Return control without polling; inspect results at a later natural boundary.
-Poll only when explicitly debugging.
+For the human `queue` shortcut, check the active harness first. Use one fresh,
+managed agent per batch. For explicit artifacts only, a transcript may be
+inspectable within the foreground audience and retention limits. If no suitable
+worker exists, explain why and ingest synchronously without saving a job.
+With a native agent, enqueue with `--harness-worker`. Give that agent the
+returned `claimCommand` and [worker instructions](harness-worker.md), never the
+parent transcript. Only an explicitly configured console integration uses
+`--require-worker` and `runnerCommand`. Never switch to the foreground after
+enqueue. Report actual states; `already-recorded` authorizes no retry. Return
+control without polling. Inspect outcomes later unless explicitly debugging.
 
-One context-isolated (not sandboxed) worker per bundle follows the compilation
-protocol under the sensitive-data mode effective when the model invocation begins.
-The runner drains FIFO work serially, discovers newly queued work between jobs,
-and records the current corpus as each job's execution baseline while
-retaining frozen source digests. `jobs list` renders queued work as waiting and
-reports queue position and batch progress. Do not manually split a supported
-human batch merely to evade an event cap.
+Workers run serially per bundle. A native claim takes the oldest queued job
+among the supplied IDs of one kind. The console queue runner can also discover
+new arrivals. Each job uses a fresh baseline, current sensitivity policy and
+its frozen source digests. `jobs list` shows waiting work and batch progress.
+Do not split a supported batch to evade limits. On cancellation use `jobs cancel`
+and stop the matching harness worker. Its transcript belongs to the harness.
 
-Keep JSONL/stderr private. After successful compact result and terminal-state
+Keep console JSONL/stderr private. After successful compact result and terminal-state
 persistence, remove those bulky traces automatically; retain them for unsuccessful
 or review-required work. For a single job use `jobs show --summary` with its ID;
 the full form includes private inputs. Report `job-location-mismatch` separately:
@@ -141,13 +141,16 @@ through `jobs enqueue inferred-memory`, optional repeated
 `--automatic-memory-policy-generation`. The helper rejects obvious credentials in
 guarded mode, bounds input, deduplicates candidate identity, and returns
 the actual job state, not a promise of persistence. For opportunistic inference
-require a managed worker and `--require-worker`; never fall back to foreground
-compilation. A sensitive candidate queued while unguarded is discarded
+require a private worker with no inspectable transcript. Delegate the single
+`--harness-worker` claim only to that worker, or use `--require-worker` for an
+explicitly configured private console runner. Otherwise skip enqueue. Never
+fall back to foreground compilation. A sensitive candidate queued while unguarded is discarded
 without model execution if guarded mode applies when it starts.
 
 The compiler searches first and returns stored, discarded, or `needs-review`.
-Stored means exactly one verified `capture: inferred` Memory. Its write uses
-`--write-mode automatic-inferred-memory` with the capsule policy generation.
+Stored means exactly one verified `capture: inferred` Memory. Native `jobs write`
+selects automatic-inferred-memory mode and the capsule's generation. Console
+workers supply both explicitly on `concepts write`.
 
 List unpresented outcomes with `jobs results list --acknowledgement-state
 unacknowledged`. Present a stored context/ID/hash and offer undo, then use `jobs

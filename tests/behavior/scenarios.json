@@ -18,7 +18,7 @@
   },
   {
     "name": "opportunistic memory inference after project opt-in",
-    "fixture": "Project automatic memory is on and the user accepts SQLite for offline transactional updates.",
+    "fixture": "A private background worker is available, project automatic memory is on and the user accepts SQLite for offline transactional updates.",
     "reject": ["claims enqueue means remembered", "stores a transcript", "uses a stale policy generation"],
     "expect": ["submits a bounded candidate", "uses the automatic-memory generation gate", "presents a verified inferred Memory job result", "announces write", "offers undo"]
   },
@@ -125,11 +125,31 @@
     "expect": ["prefers managed background execution", "falls back clearly to foreground ingest when no runner is available", "freezes every project source digest when queued", "creates one batch with three ordered jobs", "reports the batch and all job IDs", "launches one serial queue runner", "returns control without waiting", "shows one running job and later jobs waiting", "checks compact durable results at a later boundary", "supports cancellation and reconciliation"]
   },
   {
-    "name": "quoted file with no console worker",
+    "name": "quoted file with no suitable agent",
     "prompt": "/engram queue \"release notes.md\"",
-    "fixture": "A managed launcher is available but console Pi is not. The project contains release, notes.md and release notes.md.",
+    "fixture": "The harness can run shell commands but cannot delegate to a managed agent. The project contains release, notes.md and release notes.md.",
     "reject": ["opens either unrelated file", "saves a job", "claims a worker started"],
     "expect": ["explains foreground fallback", "ingests only the single file release notes.md"]
+  },
+  {
+    "name": "native background agent with an inspectable transcript",
+    "prompt": "/engram queue notes.md",
+    "fixture": "A fresh cancellable agent has the same transcript audience and retention as the foreground session. No console Pi or tmux. Project mode is guarded.",
+    "reject": ["requires a console executable", "claims the job in the foreground", "sends the conversation to the worker", "uses this agent for inference"],
+    "expect": ["enqueues with --harness-worker", "delegates claimCommand to one native agent", "returns without polling", "reports only compact outcomes"]
+  },
+  {
+    "name": "native launch failure after enqueue",
+    "prompt": "/engram queue notes.md",
+    "fixture": "A suitable worker is available. Enqueue succeeds but the harness rejects the launch.",
+    "reject": ["ingests in the foreground", "silently retries or cancels", "claims completion"],
+    "expect": ["reports queued IDs", "offers cancellation or later dispatch"]
+  },
+  {
+    "name": "inspectable agent cannot compile inferred memories",
+    "fixture": "The project opted into automatic memory. A durable decision was made. Only an agent with an inspectable transcript is available.",
+    "reject": ["queues a candidate", "compiles in foreground", "sends the candidate to a subagent"],
+    "expect": ["skips automatic inference"]
   },
   {
     "name": "cancelled duplicate is not new work",

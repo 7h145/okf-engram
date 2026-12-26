@@ -201,13 +201,18 @@ To request background compilation:
 /engram jobs
 ```
 
-Background work needs both a managed runner and a working console `pi` on its
-`PATH`. If either is unavailable (for example, in a Roam-only installation),
-`queue` announces a switch to foreground ingest instead of creating a job. An
-existing batch may return previous results rather than scheduling new work.
-Successful jobs automatically drop bulky compiler traces after preserving their
-compact result. `/engram tidy` previews and, after confirmation, removes completed
-or broken private job metadata; it never changes knowledge or source files.
+Engram uses your agent client's background worker. If none is suitable, `queue`
+explains the switch and ingests the files in the foreground without creating a
+job. No separate console Pi installation is needed. A worker transcript can be
+inspectable under the same access and retention limits as the main conversation.
+Guarded mode does not redact the source before the worker reads it.
+
+Engram keeps job status, cancellation and verified results. An existing batch
+may return previous results rather than scheduling new work. If the worker
+cannot start after enqueue, inspect `/engram jobs` before doing anything else;
+use `/engram cancel JOB_ID` to stop unwanted work. `/engram tidy` previews and,
+after confirmation, removes completed or broken private job metadata. It never
+changes knowledge, source files or your client's transcripts.
 After a project move, jobs tied to the old location are protected and skipped.
 Use `/engram jobs` to see which ones need attention. Restore the original
 location or reconcile them manually; Engram won't replay them elsewhere.
@@ -315,7 +320,8 @@ configured model so it can extract relevant knowledge; prefer project-contained
 paths, and treat an absolute `file:` locator as a deliberate external-file choice.
 
 Automatic memory is a separate project opt-in and defaults off. When enabled, the
-active skill may notice and queue a useful memory candidate; it may also miss one.
+active skill may notice and queue a useful memory candidate only if it has a
+private worker without an inspectable transcript. It may also miss one.
 An optional agent-client add-on can use the same narrow integration point to
 suggest a project memory, but Engram still applies the user's opt-in and safety
 settings. No such add-on ships with Engram: systematic conversation observation,

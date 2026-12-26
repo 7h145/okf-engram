@@ -9,9 +9,11 @@
   prompt and skill together if installed separately.
 - Protect relocated jobs from cleanup and skip them when draining the queue.
   Use `jobs show --summary` for routine inspection without private inputs.
-- Check the worker before queueing from the human shortcut, explain foreground
-  fallback and report duplicates accurately. A missing executable at run time
-  leaves eligible jobs queued instead of failing them with a missing report.
+- Use the active harness's background agent without requiring console Pi.
+  Keep Engram jobs, cancellation and verified results. Explain foreground
+  fallback before queueing explicit ingest if no suitable agent is available.
+  Inferred memory still requires a private worker. Existing console runners
+  remain available; a missing executable leaves eligible work queued.
 - Reject empty project and bundle paths. Stop search on invalid selected
   corpora; flag incomplete diagnostic listings. Preserve selection order on
   tied scores and identify which knowledge base supplied each text result.

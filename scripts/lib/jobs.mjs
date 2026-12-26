@@ -11,7 +11,7 @@ import { sha256 } from "./hash.mjs";
 import { digestResource } from "./sources.mjs";
 import { EngramError, errors } from "./errors.mjs";
 import { requireInitialized } from "./project.mjs";
-import { validateCorpus } from "./bundle.mjs";
+import { validateCorpus, writeConcept } from "./bundle.mjs";
 import { validateConceptId } from "./paths.mjs";
 import { scanBundle } from "./scan.mjs";
 import { withBundleLock } from "./lock.mjs";
@@ -208,6 +208,9 @@ function validateState(value, jobId) {
     !Number.isInteger(value.attempt) ||
     value.attempt < 1 ||
     !batchMetadataIsValid(value.batch) ||
+    (value.harness !== undefined &&
+      (!jobTimestamp(value.harness?.expiresAt) || !Number.isFinite(Date.parse(value.harness.expiresAt)) ||
+        !["guarded", "unguarded"].includes(value.harness.mode) || !snapshotIsValid(baseline))) ||
     (value.state === "running" && baseline !== undefined &&
       (!baseline?.files || typeof baseline.files !== "object" || Array.isArray(baseline.files)))
   ) {
@@ -611,7 +614,7 @@ function validateArtifactIngestOptions(resources, options, { maximum = MAX_RESOU
 
 // Do not run a probe with project privileges. Resolve the same executable for
 // preflight and launch, ignoring relative PATH entries that can select project code.
-async function workerExecutable() {
+async function consoleWorkerExecutable() {
   const name = process.platform === "win32" ? "pi.exe" : "pi";
   for (const directory of (process.env.PATH ?? "").split(path.delimiter)) {
     if (!path.isAbsolute(directory)) continue;
@@ -631,7 +634,7 @@ function workerUnavailable(message) {
 }
 
 async function checkEnqueueWorker(options) {
-  if (options.requireWorker && !(await workerExecutable())) {
+  if (options.requireWorker && !(await consoleWorkerExecutable())) {
     throw workerUnavailable("No new job was queued.");
   }
 }
@@ -1122,6 +1125,9 @@ function stateSummary(job, stale = false) {
     jobId: job.capsule.jobId,
     kind: job.capsule.kind,
     state: job.state.state,
+    ...(job.state.harness && job.state.state === "running"
+      ? { execution: "harness", expiresAt: job.state.harness.expiresAt }
+      : {}),
     displayState: job.state.state === "queued" ? "waiting" : job.state.state,
     queuePosition: undefined,
     batchId: job.state.batch?.batchId,
@@ -1145,8 +1151,15 @@ function stateSummary(job, stale = false) {
 }
 
 function stateLooksStale(state) {
+  if (state.state === "running" && state.harness) return Date.parse(state.harness.expiresAt) <= Date.now();
   if (state.state !== "running" || typeof state.heartbeatAt !== "string") return false;
   return Date.now() - Date.parse(state.heartbeatAt) > 15_000;
+}
+
+function compareJobOrder(a, b) {
+  return a.createdAt.localeCompare(b.createdAt) ||
+    (a.batchPart ?? 0) - (b.batchPart ?? 0) ||
+    a.jobId.localeCompare(b.jobId);
 }
 
 async function orderedJobSummaries(context, processedIds) {
@@ -1161,12 +1174,7 @@ async function orderedJobSummaries(context, processedIds) {
       issues.push(jobReadIssue(id, error));
     }
   }
-  jobs.sort(
-    (a, b) =>
-      a.createdAt.localeCompare(b.createdAt) ||
-      (a.batchPart ?? 0) - (b.batchPart ?? 0) ||
-      a.jobId.localeCompare(b.jobId),
-  );
+  jobs.sort(compareJobOrder);
   return { jobs, issues };
 }
 
@@ -1488,7 +1496,7 @@ export async function cleanJob(
 }
 
 export async function cancelJob(context, jobId, { requiredKind } = {}) {
-  return withJobsLock(context, async () => {
+  const result = await withJobsLock(context, async () => {
     const job = assertJobKind(await readJob(context, jobId), requiredKind);
     if (job.state.state === "queued") {
       const timestamp = now();
@@ -1533,10 +1541,29 @@ export async function cancelJob(context, jobId, { requiredKind } = {}) {
         cancelRequestedAt: timestamp,
         updatedAt: timestamp,
       });
-      return { jobId, state: "running", cancellation: "requested" };
+      const requested = { jobId, state: "running", cancellation: "requested" };
+      if (job.state.harness) requested.harnessAttempt = job.state.attempt;
+      return requested;
     }
     return { jobId, state: job.state.state, cancellation: "already-terminal" };
   });
+  if (!result.harnessAttempt) return result;
+
+  // Do not wait for a harness callback that may never arrive. Release the jobs
+  // lock before taking the worker lock: writes and completion use that order.
+  try {
+    return await withWorkerLock(context, async () => {
+      const job = await readJob(context, jobId);
+      if (job.state.attempt !== result.harnessAttempt || job.state.state !== "running") {
+        return { jobId, state: job.state.state, cancellation: "already-terminal" };
+      }
+      const stopped = await recoverPersistedTerminalResult(context, job) ?? await stopHarnessJob(context, job);
+      return { ...stopped, cancellation: "acknowledged" };
+    });
+  } catch (error) {
+    if (error.code !== "LOCK_TIMEOUT") throw error;
+    return { jobId, state: "running", cancellation: "requested" };
+  }
 }
 
 async function removeIfPresent(file) {
@@ -1736,10 +1763,11 @@ function validateCandidateWorkerReport(report, capsule, changes, conceptEvidence
     problems.push("worker reported failed or conflicted outcomes");
   }
   if (candidate?.status === "stored") {
-    if (changes.length !== 1 || outcomes.length !== 1 || candidate.conceptIds[0] !== changes[0]?.id) {
+    // Check provenance even if a separate field such as the note was missing.
+    const id = typeof candidate.conceptIds?.[0] === "string" ? candidate.conceptIds[0] : undefined;
+    if (changes.length !== 1 || outcomes.length !== 1 || id !== changes[0]?.id) {
       problems.push("stored candidate must match exactly one persisted outcome");
     }
-    const id = candidate.conceptIds[0];
     const evidence = conceptEvidence.get(id);
     if (evidence?.type !== "Memory" || evidence?.capture !== "inferred") {
       problems.push(`candidate concept ${id} is not an inferred Memory`);
@@ -1804,6 +1832,10 @@ async function terminalize(context, job, state, details) {
       };
     }
     job.state = latest.state;
+    // A cancellation can arrive during report verification. Resolve it under
+    // the same lock as the result, before acknowledging any worker success.
+    const stop = await harnessStopReason(job);
+    if (stop) ({ state, details } = stoppedHarnessOutcome(job, stop, details.changes ?? []));
     const timestamp = now();
     const result = {
       version: JOB_RECORD_VERSION,
@@ -1896,8 +1928,7 @@ function killProcessTree(child, signal = "SIGTERM") {
   }
 }
 
-async function runQueuedJob(context, queued) {
-  const job = queued;
+async function runQueuedJob(context, job, { harness = false } = {}) {
   if (job.capsule.kind === "inferred-memory") {
     try {
       await withBundleLock(context.bundle, () =>
@@ -1918,8 +1949,15 @@ async function runQueuedJob(context, queued) {
       });
     }
   }
-  const executable = await workerExecutable();
+  const executable = harness ? undefined : await consoleWorkerExecutable();
+  const drift = job.capsule.kind === "artifact-ingest" ? await verifyResources(job.capsule) : [];
   const before = await snapshotBundle(context);
+  if (harness && !snapshotIsValid(before)) {
+    throw errors.validation("Cannot claim a job with an unsafe or invalid bundle snapshot");
+  }
+  const sensitiveDataPolicy = await withBundleLock(context.bundle, () =>
+    getSensitiveDataPolicyStatus(context, { tolerateInvalid: true }),
+  );
   const queuedState = job.state;
   const claimed = await withJobsLock(context, async () => {
     const latest = await readJob(context, job.capsule.jobId);
@@ -1933,6 +1971,12 @@ async function runQueuedJob(context, queued) {
       updatedAt: timestamp,
       beforeSnapshot: before,
     };
+    if (harness) {
+      state.harness = {
+        expiresAt: new Date(Date.parse(timestamp) + job.capsule.limits.runtimeSeconds * 1_000).toISOString(),
+        mode: sensitiveDataPolicy.knowledgeMode,
+      };
+    }
     await writeJson(path.join(job.directory, "state.json"), state);
     return state;
   });
@@ -1947,7 +1991,6 @@ async function runQueuedJob(context, queued) {
   }
   job.state = claimed;
 
-  const drift = job.capsule.kind === "artifact-ingest" ? await verifyResources(job.capsule) : [];
   if (await pathExists(path.join(job.directory, "cancel.json"))) {
     return terminalize(context, job, "cancelled", {
       reason: "cancelled-before-worker-start",
@@ -1963,9 +2006,6 @@ async function runQueuedJob(context, queued) {
       warnings: ["Queued source bytes changed or became unavailable before execution."],
     });
   }
-  const sensitiveDataPolicy = await withBundleLock(context.bundle, () =>
-    getSensitiveDataPolicyStatus(context, { tolerateInvalid: true }),
-  );
   if (job.capsule.kind === "inferred-memory" && sensitiveDataPolicy.sensitiveData !== "allow") {
     try {
       assertCandidateSensitivityAllowed(job.capsule.request);
@@ -1986,7 +2026,7 @@ async function runQueuedJob(context, queued) {
   }
   // Drift, cancellation and revoked permission must take effect even without
   // a worker. Otherwise release the untouched claim, not a whole queue of failures.
-  if (!executable) {
+  if (!harness && !executable) {
     const cancelled = await withJobsLock(context, async () => {
       if (await pathExists(path.join(job.directory, "cancel.json"))) return true;
       await writeJson(path.join(job.directory, "state.json"), queuedState);
@@ -1997,11 +2037,16 @@ async function runQueuedJob(context, queued) {
     }
     throw workerUnavailable("The job remains queued. Run it in a worker environment or cancel it.");
   }
+  const reportPath = workerReportPath(job);
+  await removeIfPresent(reportPath);
+  if (harness) return harnessAssignment(context, job, reportPath);
+  return runConsoleWorker(context, job, executable, reportPath, sensitiveDataPolicy);
+}
+
+async function runConsoleWorker(context, job, executable, reportPath, sensitiveDataPolicy) {
   const attemptSuffix = job.state.attempt === 1 ? "" : `-${job.state.attempt}`;
-  const reportPath = path.join(job.directory, `worker-report${attemptSuffix}.json`);
   const eventsPath = path.join(job.directory, `events${attemptSuffix}.jsonl`);
   const stderrPath = path.join(job.directory, `stderr${attemptSuffix}.log`);
-  await removeIfPresent(reportPath);
   const prompt = buildWorkerPrompt(job.capsule, reportPath, sensitiveDataPolicy);
   const args = [
     "--no-session",
@@ -2089,6 +2134,31 @@ async function runQueuedJob(context, queued) {
   clearTimeout(timeout);
   clearInterval(heartbeat);
   await Promise.all([eventCapture.done, stderrCapture.done]);
+  const worker = {
+    exitCode: exit.code,
+    signal: exit.signal,
+    error: exit.error,
+    terminationReason,
+    eventBytes: eventCapture.bytes,
+    stderrBytes: stderrCapture.bytes,
+    eventsTruncated: eventCapture.overflow,
+    stderrTruncated: stderrCapture.overflow,
+  };
+
+  return finishWorker(context, job, worker);
+}
+
+function workerReportPath(job) {
+  const suffix = job.state.attempt === 1 ? "" : `-${job.state.attempt}`;
+  return path.join(job.directory, `worker-report${suffix}.json`);
+}
+
+// Both execution paths must account for the actual persisted changes, not just
+// the worker's self-report. The worker lock spans this entire reconciliation.
+async function finishWorker(context, job, worker) {
+  const reportPath = workerReportPath(job);
+  const { terminationReason } = worker;
+  const before = job.state.beforeSnapshot;
   const after = await snapshotBundle(context);
   const changes = compareSnapshots(before, after);
   let bundleValidation;
@@ -2119,17 +2189,6 @@ async function runQueuedJob(context, queued) {
       },
     ]),
   );
-  const worker = {
-    exitCode: exit.code,
-    signal: exit.signal,
-    error: exit.error,
-    terminationReason,
-    eventBytes: eventCapture.bytes,
-    stderrBytes: stderrCapture.bytes,
-    eventsTruncated: eventCapture.overflow,
-    stderrTruncated: stderrCapture.overflow,
-  };
-
   if (terminationReason === "cancelled") {
     return terminalize(context, job, changes.length ? "needs-review" : "cancelled", {
       reason: changes.length ? "cancelled-after-bundle-change" : "cancelled-by-user",
@@ -2178,14 +2237,14 @@ async function runQueuedJob(context, queued) {
     });
   }
   if (!report) {
-    const failure = exit.error ? "worker-start-failed" : "missing-worker-report";
+    const failure = worker.error ? "worker-start-failed" : "missing-worker-report";
     return terminalize(context, job, changes.length ? "needs-review" : "failed", {
       reason: changes.length ? "unreported-bundle-change" : (terminationReason ?? failure),
       changes,
       worker,
       bundleValidation,
       error: {
-        message: exit.error ?? `Worker exited ${exit.code ?? exit.signal ?? "without status"} without a report`,
+        message: worker.error ?? "Worker finished without a report",
       },
     });
   }
@@ -2197,7 +2256,7 @@ async function runQueuedJob(context, queued) {
     return terminalize(context, job, changes.length ? "needs-review" : "cancelled", {
       reason: changes.length ? "policy-changed-after-bundle-change" : "automatic-memory-policy-changed",
       changes,
-      warnings: checked.warnings,
+      warnings: checked.valid ? checked.warnings : [],
       worker,
       bundleValidation,
       candidate:
@@ -2214,12 +2273,21 @@ async function runQueuedJob(context, queued) {
       review: changes.length ? { problems: ["Policy changed after a persisted inferred-memory mutation."] } : undefined,
     });
   }
-  if (exit.code !== 0 || terminationReason || !checked.valid || after.issues.length || !bundleValidation.valid) {
+  if (worker.execution === "harness" && job.capsule.kind === "artifact-ingest") {
+    const drift = await verifyResources(job.capsule);
+    if (drift.length) {
+      return terminalize(context, job, "needs-review", {
+        reason: "source-drift", review: { resources: drift }, changes, worker, bundleValidation,
+      });
+    }
+  }
+  const processFailed = worker.execution !== "harness" && worker.exitCode !== 0;
+  if (processFailed || terminationReason || !checked.valid || after.issues.length || !bundleValidation.valid) {
     return terminalize(context, job, changes.length ? "needs-review" : "failed", {
       reason: changes.length ? "worker-result-needs-review" : "worker-failed",
       changes,
       coverage: checked.coverage,
-      warnings: checked.warnings,
+      warnings: checked.valid ? checked.warnings : [],
       worker,
       bundleValidation,
       candidate: candidateDispositionIsValid(checked.candidate) ? checked.candidate : undefined,
@@ -2307,11 +2375,181 @@ async function recoverUnownedRunningJob(context, job) {
   });
 }
 
+// A harness starts a real agent, not a command that starts another model. The
+// foreground only receives the claim invocation, never an assignment or trace.
+export function harnessDispatch(context, kind, result) {
+  const queued = (result.jobs ?? [result]).filter((item) => item.state === "queued");
+  const summary = { ...result };
+  delete summary.runnerCommand;
+  delete summary.workerCommand;
+  if (queued.length) {
+    summary.claimCommand = [
+      process.execPath, helperPath, "jobs", "claim", kind === "inferred-memory" ? kind : "artifact-ingest",
+      "--corpus-context", "project", "--project-root-path", context.projectRoot,
+      ...queued.flatMap(({ jobId }) => ["--job-id", jobId]),
+    ];
+  }
+  return summary;
+}
+
+async function harnessStopReason(job) {
+  if (job.state.state !== "running" || !job.state.harness) return undefined;
+  if (job.state.invalidatedByGeneration !== undefined) return "automatic-memory-policy-changed";
+  if (job.state.cancelRequestedAt || await pathExists(path.join(job.directory, "cancel.json"))) {
+    return "cancelled-by-user";
+  }
+  if (stateLooksStale(job.state)) return "worker-timeout";
+}
+
+function stoppedHarnessOutcome(job, stop, changes) {
+  const timedOut = stop === "worker-timeout";
+  const revoked = stop === "automatic-memory-policy-changed";
+  const details = { changes, reason: stop, worker: { execution: "harness", terminationReason: stop } };
+  if (changes.length) {
+    if (revoked) details.reason = "policy-changed-after-bundle-change";
+    if (stop === "cancelled-by-user") details.reason = "cancelled-after-bundle-change";
+    details.warnings = ["The worker stopped after bundle changes; reconcile them before proceeding."];
+    return { state: "needs-review", details };
+  }
+  if (job.capsule.kind === "inferred-memory" && !timedOut) {
+    details.candidate = {
+      status: "discarded", conceptIds: [], reason: revoked ? "policy-disabled" : "cancelled",
+      note: "The attempt stopped before an accepted write.",
+    };
+  }
+  return { state: timedOut ? "failed" : "cancelled", details };
+}
+
+async function stopHarnessJob(context, job) {
+  const changes = compareSnapshots(job.state.beforeSnapshot, await snapshotBundle(context));
+  // terminalize rechecks the cancellation/deadline under the jobs lock.
+  return terminalize(context, job, "failed", { changes, reason: "worker-timeout" });
+}
+
+// The process lock serializes transitions. A running harness attempt owns the
+// bundle *between* CLI calls, until its fixed deadline or explicit cancellation.
+// A quiet model is not a disappeared child. Never use heartbeat age for it.
+async function checkHarnessOwnership(context, restrictedJobId) {
+  const { jobs } = await orderedJobSummaries(context);
+  for (const summary of jobs) {
+    if (summary.execution !== "harness") continue;
+    // The adapter bridge must never recover or mutate an unrelated job.
+    if (restrictedJobId && summary.jobId !== restrictedJobId) throw errors.lockTimeout(context.bundle);
+    const job = await readJob(context, summary.jobId);
+    if (await recoverPersistedTerminalResult(context, job)) continue;
+    if (!(await harnessStopReason(job))) throw errors.lockTimeout(context.bundle);
+    await stopHarnessJob(context, job);
+  }
+}
+
+async function harnessAssignment(context, job, reportPath) {
+  const { jobId, kind, request, worker } = job.capsule;
+  // Do not hand over a cancelled candidate, snapshots or conversation references.
+  const latest = await readJob(context, jobId);
+  if (await harnessStopReason(latest)) return stopHarnessJob(context, latest);
+  return {
+    state: "running", jobId, kind, attempt: latest.state.attempt,
+    mode: latest.state.harness.mode, expiresAt: latest.state.harness.expiresAt, worker, reportPath,
+    request: kind === "artifact-ingest" ? request : {
+      claim: request.claim, evidence: request.evidence, source: request.source,
+    },
+  };
+}
+
+export async function claimHarnessJob(context, kind, ids) {
+  requireInitialized(context);
+  const limit = kind === "inferred-memory" ? 1 : MAX_BATCH_RESOURCES / MAX_RESOURCES;
+  if (!ids.length || ids.length > limit || new Set(ids).size !== ids.length) {
+    throw errors.usage(`jobs claim ${kind} requires 1 to ${limit} distinct --job-id values`);
+  }
+  ids.forEach(validateJobId);
+  return withWorkerLock(context, async () => {
+    // Never let an inspectable artifact worker drain other jobs, especially
+    // private inference. Validate the entire selection before disclosing input.
+    const selected = [];
+    for (const id of ids) {
+      const job = assertJobKind(await readJob(context, id), kind);
+      selected.push(stateSummary(job));
+    }
+    await checkHarnessOwnership(context);
+    for (const { jobId } of selected.sort(compareJobOrder)) {
+      const job = await readJob(context, jobId);
+      if (TERMINAL_STATES.has(job.state.state)) continue;
+      const recovered = await recoverPersistedTerminalResult(context, job);
+      if (recovered) return recovered;
+      if (job.state.state === "running") return recoverUnownedRunningJob(context, job);
+      if (job.state.state === "queued") return runQueuedJob(context, job, { harness: true });
+    }
+    return { state: "idle" };
+  }, { retries: 0 });
+}
+
+async function runningHarnessJob(context, jobId, attempt) {
+  const job = await readJob(context, jobId);
+  if (job.state.state !== "running" || !job.state.harness || job.state.attempt !== attempt || job.result) {
+    throw errors.validation("No matching active harness attempt. Do not replay work.", { reason: "inactive-attempt" });
+  }
+  return job;
+}
+
+async function authorizeInferredDraft(context, job, concept) {
+  const expected = job.capsule.request.source;
+  const source = concept.data.sources?.find((item) =>
+    item.resource === expected.resource && item.digest === expected.digest,
+  );
+  if (!source?.id || !concept.body.includes(`[^${source.id}]`)) {
+    throw errors.validation("Inferred draft lacks the assigned evidence and citation");
+  }
+  const current = await snapshotBundle(context);
+  if (current.issues.length || current.digest !== job.state.beforeSnapshot.digest) {
+    throw errors.conflict("The bundle changed; an inferred attempt may write at most one Memory");
+  }
+}
+
+export async function writeHarnessConcept(context, jobId, attempt, { id, file, expectedCurrentSha256 }) {
+  requireInitialized(context);
+  return withWorkerLock(context, async () => {
+    const job = await runningHarnessJob(context, jobId, attempt);
+    const automaticMemory = job.capsule.kind === "inferred-memory";
+    if (!automaticMemory && (await verifyResources(job.capsule)).length) {
+      throw errors.validation("Queued sources changed; stop this attempt.", { reason: "source-drift" });
+    }
+    const draft = await fs.readFile(file, "utf8").catch((error) => {
+      if (error.code === "ENOENT") throw errors.notFound(`Draft ${file}`);
+      throw error;
+    });
+    return writeConcept(context, id, draft, {
+      source: file, expectedCurrentSha256, automaticMemory, policyGeneration: job.capsule.policy?.generation,
+      authorizeLocked: async (concept) => {
+        if (automaticMemory) await authorizeInferredDraft(context, job, concept);
+        const latest = await runningHarnessJob(context, jobId, attempt);
+        const stop = await harnessStopReason(latest);
+        if (stop) throw errors.validation("Harness attempt stopped; do not write.", { reason: stop });
+        const policy = await getSensitiveDataPolicyStatus(context, { tolerateInvalid: true });
+        if (latest.state.harness.mode === "unguarded" && policy.sensitiveData !== "allow") {
+          throw errors.validation("Project now guarded; stop this attempt.", { reason: "policy-changed" });
+        }
+      },
+    });
+  });
+}
+
+export async function finishHarnessJob(context, jobId, attempt) {
+  requireInitialized(context);
+  return withWorkerLock(context, async () => {
+    const job = await runningHarnessJob(context, jobId, attempt);
+    if (await harnessStopReason(job)) return stopHarnessJob(context, job);
+    return finishWorker(context, job, { execution: "harness" });
+  });
+}
+
 export async function runJobs(context, options = {}) {
   requireInitialized(context);
   return withWorkerLock(
     context,
     async () => {
+      if (options.jobId) assertJobKind(await readJob(context, options.jobId), options.requiredKind);
+      await checkHarnessOwnership(context, options.requiredKind ? options.jobId : undefined);
       const processed = [];
       const processedIds = new Set();
       const issues = new Map();
