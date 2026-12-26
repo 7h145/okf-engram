@@ -119,73 +119,70 @@ Operation kinds:
   [S] semantic workflow interpreted by the active Engram skill
   [D] deterministic helper operation
 
+READ_SELECTION — choose one form:
+  Explicit: one or more --corpus-context project|global or --linked-corpus-name NAME.
+      Links alone are valid. Repeat or mix the options without duplicates;
+      the requested order breaks search score ties before the total limit.
+  Aggregate: --corpus-read-set all|linked alone, never with explicit selectors.
+
+Expert override: --corpus-bundle-path PATH may replace the selection for
+  deterministic corpus (except links), concepts and sources operations.
+  It cannot authorize automatic-inferred-memory writes.
+
 Corpus — the OKF knowledge aggregate: location, health, validation, indexes, and links.
-  [D] corpus initialize       --corpus-context CONTEXT
+  [D] corpus initialize       --corpus-context project|global
       Managed project/global init creates a missing adjacent discovery README;
       project init also returns concise optional .gitignore suggestions.
-  [D] corpus locate           --corpus-context CONTEXT... [--linked-corpus-name NAME]...
-                              [--corpus-read-set all|linked]
-  [D] corpus status           --corpus-context CONTEXT... [--linked-corpus-name NAME]...
-                              [--corpus-read-set all|linked]
-  [D] corpus validate         --corpus-context CONTEXT... [--linked-corpus-name NAME]...
-                              [--corpus-read-set all|linked]
-  [D] corpus repair-indexes   --corpus-context CONTEXT
+  [D] corpus locate           READ_SELECTION
+  [D] corpus status           READ_SELECTION
+  [D] corpus validate         READ_SELECTION
+  [D] corpus repair-indexes   --corpus-context project|global
   [D] corpus links list       --corpus-context project
   [D] corpus links add        --corpus-context project --link-name NAME
                               --linked-corpus-path PATH
   [D] corpus links remove     --corpus-context project --link-name NAME
 
 Knowledge — semantic incorporation of external artifacts into a corpus.
-  [S] knowledge ingest        --corpus-context CONTEXT
+  [S] knowledge ingest        --corpus-context project
                               --source-resource RESOURCE...
                               [--ingest-instruction TEXT]
 
 Memory — semantic remembering and selective retrieval from corpora.
-  [S] memory remember         --corpus-context CONTEXT
+  [S] memory remember         --corpus-context project|global
                               --memory-statement TEXT
-  [S] memory recall           --corpus-context CONTEXT...
-                              [--linked-corpus-name NAME]...
-                              [--corpus-read-set all|linked]
-                              --recall-question TEXT
+  [S] memory recall           READ_SELECTION --recall-question TEXT
 
 Concepts — deterministic operations on individual OKF concept documents.
-  [D] concepts list           --corpus-context CONTEXT...
-                              [--linked-corpus-name NAME]...
-                              [--corpus-read-set all|linked] [--concept-type TYPE]
+  [D] concepts list           READ_SELECTION [--concept-type TYPE]
       TYPE is an exact, case-sensitive, open OKF value (for example Concept or Memory).
-  [D] concepts search         --corpus-context CONTEXT...
-                              [--linked-corpus-name NAME]...
-                              [--corpus-read-set all|linked]
-                              --query TEXT [--result-limit INTEGER]
+  [D] concepts search         READ_SELECTION --query TEXT [--result-limit INTEGER]
                               [--include-deprecated]
-  [D] concepts read           --corpus-context CONTEXT...
-                              [--linked-corpus-name NAME]...
-                              [--corpus-read-set all|linked] --concept-id ID
-  [D] concepts write          --corpus-context CONTEXT --concept-id ID
+  [D] concepts read           READ_SELECTION --concept-id ID
+  [D] concepts write          --corpus-context project|global --concept-id ID
                               --document-file-path PATH
                               [--expected-current-sha256 SHA256]
                               [--write-mode explicit|automatic-inferred-memory]
                               [--automatic-memory-policy-generation INTEGER]
-  [D] concepts deprecate      --corpus-context CONTEXT --concept-id ID
+  [D] concepts deprecate      --corpus-context project|global --concept-id ID
                               --reason TEXT --expected-current-sha256 SHA256
-  [D] concepts delete         --corpus-context CONTEXT --concept-id ID
+  [D] concepts delete         --corpus-context project|global --concept-id ID
                               --expected-current-sha256 SHA256
                               --confirm-current-tree-deletion
 
 Sources — project/explicit-bundle evidence capture, reopening, and freshness checks.
-  [D] sources digest          --corpus-context CONTEXT --source-resource RESOURCE
-  [D] sources capture         --corpus-context CONTEXT --source-resource RESOURCE
+  [D] sources digest          --corpus-context project --source-resource RESOURCE
+  [D] sources capture         --corpus-context project --source-resource RESOURCE
                               --output-file-path PATH
                               [--source-selector-kind KIND
                                --source-selector-value VALUE]
                               [--selected-region-output-file-path PATH]
                               [--git-revision REVISION]
-  [D] sources resolve         --corpus-context CONTEXT --concept-id ID
+  [D] sources resolve         --corpus-context project --concept-id ID
                               --source-id ID --output-file-path PATH
                               [--selected-region-output-file-path PATH]
-  [D] sources list            --corpus-context CONTEXT [--concept-id ID]
-  [D] sources check           --corpus-context CONTEXT [--concept-id ID]
-  [D] sources inventory       --corpus-context CONTEXT [--concept-id ID]
+  [D] sources list            --corpus-context project [--concept-id ID]
+  [D] sources check           --corpus-context project [--concept-id ID]
+  [D] sources inventory       --corpus-context project [--concept-id ID]
       project:PATH is contained by the project root. file:///ABSOLUTE/PATH is an
       explicit external, non-portable local-file locator and may be outside it.
       Capture preserves exact selected bytes; guarded mode governs retained knowledge,
