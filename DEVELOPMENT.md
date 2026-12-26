@@ -320,8 +320,9 @@ Deprecated concepts are excluded by default.
 Generated indexes and private state are not searched as concepts.
 
 Before a semantic write, the agent searches for related knowledge and integrates
-into a matching concept where appropriate. Replacements require the current
-SHA-256 returned by `concepts read`. Writes occur under a per-bundle lock, replace
+into a matching concept where appropriate. A replacement must supply the SHA-256
+of the version the draft was based on, not a fresh hash for a stale draft.
+Writes occur under a per-bundle lock, replace
 files atomically, and maintain generated indexes. A stale expected hash fails
 instead of overwriting another writer.
 

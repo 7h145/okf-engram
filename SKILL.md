@@ -153,8 +153,8 @@ resolved bundle.
 5. Never write to ingested source artifacts.
 6. Search before writing. Prefer integrating knowledge into an existing concept
    over creating duplicate source summaries.
-7. Replace only with the current SHA-256 returned by `concepts read`; never bypass
-   a conflict.
+7. Replace only with the SHA-256 returned by `concepts read` for the version
+   you edited. Never bypass a conflict by refreshing just the hash.
 8. Cite corpus context and concept IDs/paths in answers.
 9. Git enhancement is strictly read-only: never initialize, add, commit, fetch,
    checkout, push, or rewrite Git state for Engram.
@@ -782,7 +782,8 @@ node <skill-dir>/scripts/engram.mjs concepts write \
   --document-file-path <draft-file>
 ```
 
-Replace safely using the current SHA-256:
+For replacements, read **before** drafting. Keep that SHA-256 with the draft.
+If the target changes, reconcile the edits in a new draft or stop for review:
 
 ```bash
 node <skill-dir>/scripts/engram.mjs concepts read \
@@ -791,7 +792,7 @@ node <skill-dir>/scripts/engram.mjs concepts write \
   --corpus-context project \
   --concept-id <concept-id> \
   --document-file-path <draft-file> \
-  --expected-current-sha256 <sha256>
+  --expected-current-sha256 <draft-base-hash>
 ```
 
 The helper validates YAML/OKF, enforces the selected corpus profile, sets canonical

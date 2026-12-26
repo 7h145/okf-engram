@@ -185,8 +185,9 @@ proceed only if the displayed SHA-256 is unchanged. Wildcards and multi-concept
 forms require an explicit canonical or natural-language workflow rather than this
 shortcut.
 
-Replace only with the current SHA-256 from `concepts read`. Use `concepts
-deprecate` when superseded knowledge remains historically useful. `concepts delete`
+Replace only with the SHA-256 of the version used to draft the change. If it
+changed, reconcile and redraft or stop for review. Use `concepts deprecate`
+when superseded knowledge remains historically useful. `concepts delete`
 requires `--confirm-current-tree-deletion`; it cannot erase Git history, backups,
 sessions, remotes, or clones. Generated-index closure prunes an obsolete group
 directory only when its index is wholly Engram-generated and it contains nothing
