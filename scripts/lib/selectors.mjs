@@ -69,31 +69,45 @@ export function validateSelector(selector) {
   return { kind: "heading", value };
 }
 
+function fenceAfterLine(line, fence) {
+  const match = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+  if (!match) return fence;
+  const run = match[1];
+  const rest = line.slice(match[0].length);
+  if (fence) {
+    // The closing run must use the same character and be at least as long.
+    return run.startsWith(fence) && /^[ \t]*$/.test(rest) ? undefined : fence;
+  }
+  if (run[0] === "`" && rest.includes("`")) return undefined;
+  return run;
+}
+
 function selectHeading(bytes, selector) {
   const text = asText(bytes, "heading").replace(/\r\n/g, "\n");
   const lines = text.split("\n");
   const wanted = selector.value.normalize("NFKC").toLocaleLowerCase("en-US");
   let start = -1;
+  let end = lines.length;
   let level;
-  for (let index = 0; index < lines.length; index += 1) {
-    const match = /^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/.exec(lines[index]);
+  let fence;
+  for (const [index, line] of lines.entries()) {
+    fence = fenceAfterLine(line, fence);
+    if (fence) continue;
+    if (start >= 0) {
+      const next = /^(#{1,6})[ \t]+/.exec(line);
+      if (!next || next[1].length > level) continue;
+      end = index;
+      break;
+    }
+    const match = /^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/.exec(line);
     if (!match) continue;
     const title = match[2].normalize("NFKC").toLocaleLowerCase("en-US");
     if (title === wanted) {
       start = index;
       level = match[1].length;
-      break;
     }
   }
   if (start < 0) return { state: "not-found", kind: "heading", value: selector.value, text: "" };
-  let end = lines.length;
-  for (let index = start + 1; index < lines.length; index += 1) {
-    const match = /^(#{1,6})[ \t]+/.exec(lines[index]);
-    if (match && match[1].length <= level) {
-      end = index;
-      break;
-    }
-  }
   while (end > start && !lines[end - 1].trim()) end -= 1;
   return {
     state: "selected", kind: "heading", value: selector.value,

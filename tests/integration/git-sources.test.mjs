@@ -50,7 +50,8 @@ async function gitProject(t, { attributes } = {}) {
   }
   await fs.mkdir(path.join(root, "docs"));
   const source = path.join(root, "docs", "guide ü.md");
-  const text = "# Guide\n\nIntro\n\n## Details\n\nPinned evidence line.\n\n## Next\n\nOther.\n";
+  const text = "# Guide\n\nIntro\n\n~~~md\n## Details\nExample only.\n~~~\n\n"
+    + "## Details\n\nPinned evidence line.\n\n## Next\n\nOther.\n";
   await fs.writeFile(source, text);
   await git(root, "add", ".");
   await git(root, "commit", "-qm", "fixture source");
