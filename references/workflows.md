@@ -77,13 +77,14 @@ settings, and pre-work bundle hashes. It partitions the request into ordered job
 of at most sixteen sources and stores no source bytes or transcript. `queued` is
 not a persistence claim.
 
-For the human `queue` shortcut, confirm that a managed runner exists before
-creating deferred state. Prefer that background path; if it is unavailable,
-clearly fall back to synchronous semantic ingest. A literal canonical enqueue may
-remain queued and use `jobs run-all-queued --confirm-run-all-queued` as its
-blocking fallback. Launch the single returned command with one agent-owned
-background runner; never launch one runner per partition. Return control without
-polling and inspect state/results at a later natural boundary. Inline polling is a
+For the human `queue` shortcut, check the managed runner and configured console
+`pi` worker, and enqueue with `--require-worker`. If either is unavailable, say
+so and ingest synchronously instead, without saving a job. Never switch to the
+foreground after enqueue. A literal canonical enqueue can omit the check for
+later execution with `jobs run-all-queued --confirm-run-all-queued`. Report each
+job's actual state. Launch one returned command per batch, never per partition;
+`already-recorded` returns no command and does not authorize a retry.
+Return control without polling and inspect state/results at a later natural boundary. Inline polling is a
 debugging exception. One
 context-isolated (not sandboxed) worker per bundle follows the same compilation
 protocol under the sensitive-data mode effective when the model invocation begins.
@@ -135,7 +136,9 @@ through `jobs enqueue inferred-memory`, optional repeated
 `--conversation-context-reference`, and the observed
 `--automatic-memory-policy-generation`. The helper rejects obvious credentials in
 guarded mode, bounds input, deduplicates candidate identity, and returns
-queued—not remembered. A sensitive candidate queued while unguarded is discarded
+the actual job state, not a promise of persistence. For opportunistic inference
+require a managed worker and `--require-worker`; never fall back to foreground
+compilation. A sensitive candidate queued while unguarded is discarded
 without model execution if guarded mode applies when it starts.
 
 The compiler searches first and returns stored, discarded, or `needs-review`.

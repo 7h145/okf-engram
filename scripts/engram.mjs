@@ -192,6 +192,8 @@ Sources — project/explicit-bundle evidence capture, reopening, and freshness c
       not source-file access or deterministic redaction.
 
 Jobs — durable lifecycle management for deferred semantic work.
+      All enqueue operations accept --require-worker to check for an executable
+      console Pi before recording work. This does not start a worker.
   [D] jobs enqueue artifact-ingest
                               --corpus-context project
                               --source-resource RESOURCE... (1–16)
@@ -1302,6 +1304,7 @@ async function main(rawArgs = process.argv.slice(2)) {
           "inferred-memory",
         ]);
         operation = `enqueue.${kind}`;
+        const requireWorker = takeOption(args, "--require-worker", { boolean: true });
         const sourceResources = takeOptions(args, "--source-resource");
         const ingestInstruction = takeOption(args, "--ingest-instruction");
         const workerModelId = takeOption(args, "--worker-model-id");
@@ -1332,6 +1335,7 @@ async function main(rawArgs = process.argv.slice(2)) {
           }
           const enqueue = kind === "artifact-ingest-batch" ? enqueueArtifactIngestBatch : enqueueArtifactIngestJob;
           result = await enqueue(resolved.context, sourceResources, {
+            requireWorker,
             instruction: ingestInstruction,
             model: workerModelId,
             thinking: workerThinkingLevel,
@@ -1358,6 +1362,7 @@ async function main(rawArgs = process.argv.slice(2)) {
             },
             {
               contextRefs: contextReferences,
+              requireWorker,
               origin: candidateOrigin,
               policyGeneration,
               model: workerModelId,

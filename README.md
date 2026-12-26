@@ -196,8 +196,10 @@ To request background compilation:
 /engram jobs
 ```
 
-Engram uses managed background execution when one is available and clearly falls
-back to foreground ingest otherwise, rather than leaving a job without a runner.
+Background work needs both a managed runner and a working console `pi` on its
+`PATH`. If either is unavailable (for example, in a Roam-only installation),
+`queue` announces a switch to foreground ingest before creating a job. An
+existing batch may return previous results rather than scheduling new work.
 Successful jobs automatically drop bulky compiler traces after preserving their
 compact result. `/engram tidy` previews and, after confirmation, removes completed
 or broken private job metadata; it never changes knowledge or source files.

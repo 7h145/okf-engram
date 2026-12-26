@@ -555,6 +555,14 @@ cleanup. The agent must not improvise generic sessions or shared-temporary logs.
 no managed runner is available, it reports the fallback and performs foreground
 semantic ingest rather than creating a stranded job.
 
+The helper launches console `pi`, not the caller's interactive session. For
+`queue`, require a trusted worker environment and pass `--require-worker` on
+enqueue. It looks for an executable on absolute `PATH` entries, without starting
+it or testing authentication. Failure returns `VALIDATION_ERROR` with reason
+`worker-unavailable` before saving new jobs. Other errors are not permission
+to retry in the foreground. Literal enqueue can omit the flag for later execution.
+Inferred candidates never fall back to foreground compilation.
+
 Canonical enqueue and inspection examples:
 
 ```bash
@@ -576,8 +584,12 @@ node scripts/engram.mjs jobs cancel \
   --corpus-context project --job-id <job-id>
 ```
 
-The enqueue result contains one `runnerCommand`, the batch ID, and all job IDs.
-Launch exactly one runner for the batch, never one runner per partition. The
+Read each job's state and duplicate flag. Only batches with queued work include
+a `runnerCommand`; an `already-recorded` result needs no launch. Run the returned
+argument array once, never once per partition. If no executable is found at run
+time, eligible work stays queued and the runner exits 4. A later spawn failure
+is `worker-start-failed`. Even on exit 0 inspect `processed` and `issues` for
+individual outcomes: a completed runner does not imply successful jobs. The
 runner drains FIFO work through the corpus-wide worker lock, discovers newly
 queued work, and gives each job a fresh execution-time corpus baseline while
 preserving frozen source digests. Each worker uses the sensitive-data mode

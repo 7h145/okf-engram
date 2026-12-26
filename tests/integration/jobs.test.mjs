@@ -1308,3 +1308,43 @@ test("M3a malformed or symlinked job state is rejected without following it", as
   assert.ok(await fs.lstat(statePath));
   assert.equal(await fs.readFile(outside, "utf8"), "not json\n");
 });
+
+test("managed enqueue checks the executable without probing or stranding work", async (t) => {
+  const root = await project(t);
+  const options = ["--corpus-context", "project", "--project-root-path", root];
+  const batch = [
+    "jobs", "enqueue", "artifact-ingest-batch", ...options,
+    "--source-resource", "project:docs/decision.md", "--ingest-instruction", "Compile this.",
+  ];
+  const missing = { env: { PATH: root } };
+  const guarded = await run([...batch, "--require-worker"], missing);
+  assert.equal(guarded.code, 4, guarded.stderr);
+  assert.equal(JSON.parse(guarded.stderr).details.reason, "worker-unavailable");
+  const jobs = path.join(root, ".agents", "data", "okf-engram", "jobs");
+  await assert.rejects(fs.stat(jobs), { code: "ENOENT" });
+
+  const marker = path.join(root, "probed");
+  const fake = await fakePi(t, `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'ran')`);
+  const accepted = await run([...batch, "--require-worker"], { env: fake.env });
+  assert.equal(accepted.code, 0, accepted.stderr);
+  await assert.rejects(fs.stat(marker), { code: "ENOENT" });
+  const { jobs: [job], runnerCommand } = parse(accepted);
+  assert.equal(job.state, "queued");
+  const directory = path.join(jobs, job.jobId);
+  const before = await fs.readFile(path.join(directory, "state.json"), "utf8");
+  for (const command of [["jobs", "run", ...options, "--job-id", job.jobId], runnerCommand.slice(2)]) {
+    const unavailable = await run(command, missing);
+    assert.equal(unavailable.code, 4, unavailable.stderr);
+    assert.equal(JSON.parse(unavailable.stderr).details.reason, "worker-unavailable");
+    assert.equal(await fs.readFile(path.join(directory, "state.json"), "utf8"), before);
+    assert.deepEqual((await fs.readdir(directory)).sort(), ["capsule.json", "state.json"]);
+  }
+
+  await run(["jobs", "cancel", ...options, "--job-id", job.jobId]);
+  const duplicate = parse(await run(batch, missing));
+  assert.equal(duplicate.state, "already-recorded");
+  assert.equal(duplicate.jobs[0].jobId, job.jobId);
+  assert.equal(duplicate.jobs[0].duplicate, true);
+  assert.equal(duplicate.jobs[0].state, "cancelled");
+  assert.equal(duplicate.runnerCommand, undefined);
+});

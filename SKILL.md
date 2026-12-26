@@ -541,14 +541,32 @@ alone does not establish semantic quality.
 ## Explicit deferred artifact ingest
 
 Use deferred ingest only after explicit user request or accepted proposal.
-Synchronous ingest remains the portable default. Resolve every requested file or glob deterministically, reject an empty match,
+Synchronous ingest remains the portable default. Resolve requested files and
+globs deterministically, reject an empty match,
 sort and deduplicate the resulting local resources, and freeze their digests
 without embedding source bytes. A human queue request may contain up to 256
-sources; the helper partitions it into ordered jobs of at most sixteen sources:
+sources; the helper partitions it into ordered jobs of at most sixteen sources.
+
+For the human `queue` shortcut, check **both** prerequisites before promising
+background work:
+
+1. The harness must own the runner, its private output, cancellation and cleanup.
+   A raw `tmux` executable alone is not a managed runner. Neither is a subagent
+   with a visible transcript. Never improvise an untracked background process.
+2. The runner must have a trusted, configured console `pi` worker in the same
+   environment. Use `--require-worker` on the batch enqueue below. It checks for
+   an executable without running it; it cannot check credentials or model access.
+
+If either prerequisite is missing (including enqueue rejection with
+`details.reason: worker-unavailable`), explain the fallback and perform foreground
+`knowledge ingest` instead, without enqueueing. This background-else-foreground
+rule applies only to the shortcut. Do not retry other errors as foreground work
+or ingest again if a job might already be running. A literal canonical enqueue
+may omit `--require-worker` and wait for an explicit run on a worker host.
 
 ```bash
 node <skill-dir>/scripts/engram.mjs jobs enqueue artifact-ingest-batch \
-  --corpus-context project \
+  --corpus-context project --require-worker \
   --source-resource project:docs/architecture.md \
   --source-resource project:docs/runbook.md \
   --ingest-instruction "Compile accepted architecture and operational constraints." \
@@ -557,9 +575,13 @@ node <skill-dir>/scripts/engram.mjs jobs enqueue artifact-ingest-batch \
   --worker-timeout-seconds 900
 ```
 
-Report the batch ID, all job IDs, and their `queued` state; this is not completed
-persistence. Launch the single returned `runnerCommand` through one agent-owned
-background mechanism such as boxed-tmux. Never launch one runner per partition.
+Report the batch ID and each job's actual ID, state and duplicate flag. An
+`already-recorded` batch has no runner command: report the existing outcomes
+and stop. Do not retry cancelled or failed work implicitly.
+
+Launch the single returned `runnerCommand` through the managed runner as an
+argument array (no shell interpolation). Never launch one runner per partition.
+If launch fails, report the queued IDs and offer cancellation; do not ingest twice.
 The runner drains queued jobs serially through the corpus-wide worker lock. Each
 worker receives the sensitive-data mode effective when that job begins; queued
 work does not preserve an earlier permission to store secrets. Do not use an
@@ -567,17 +589,10 @@ invisible untracked shell process. Return control without polling: do not sleep,
 read runner logs, or inspect jobs after launch unless the user explicitly asks to
 debug. Inspect state/results at a later natural boundary.
 
-For the human `queue` shortcut, confirm that a managed background runner is
-available before enqueueing. A raw `tmux` executable alone is not a managed
-runner. Treat tmux as managed only when an active harness facility or loaded skill
-provides an ownership, private-output, and cleanup contract; do not improvise an
-ad hoc server/session, kill a generic session name, or redirect worker output to a
-shared temporary path. If no managed runner is available, do not create stranded
-deferred state: clearly report the fallback and perform the same request through
-foreground `knowledge ingest`. This is the user's preferred
-background-else-foreground experience. A canonical `jobs enqueue` request remains
-literal and may instead be left queued; `jobs run-all-queued
---confirm-run-all-queued` is its explicit blocking fallback.
+When explicitly running jobs, check `processed` states, reasons, `remaining` and
+`issues`. Exit 0 means the runner returned, not that every job succeeded. A
+missing executable leaves eligible work queued; cancel or run it where the
+worker is available. `jobs run-all-queued --confirm-run-all-queued` blocks.
 
 Inspect compact state without reading private worker traces:
 
@@ -707,11 +722,13 @@ conflict is uncertain. In guarded mode discard sensitive candidates. In unguarde
 mode sensitive candidates are eligible under the same durability, scope, evidence,
 and usefulness requirements.
 
-Do not compile inferred memory in the foreground. Submit one bounded candidate:
+Never compile inferred memory in the foreground. Without a managed runner and
+configured worker, skip opportunistic enqueue. Otherwise submit one bounded
+candidate with the same executable check as for deferred ingest:
 
 ```bash
 node <skill-dir>/scripts/engram.mjs jobs enqueue inferred-memory \
-  --corpus-context project \
+  --corpus-context project --require-worker \
   --memory-claim "One durable project claim." \
   --memory-evidence "The concise supporting statement." \
   --conversation-context-reference "session:opaque/entry:opaque" \
@@ -719,8 +736,9 @@ node <skill-dir>/scripts/engram.mjs jobs enqueue inferred-memory \
 ```
 
 The helper rechecks policy under the bundle lock, rejects stale generations,
-deduplicates normalized claims, and returns `queued`, not remembered. Launch the
-returned worker command through a managed background runner. The compiler searches
+deduplicates normalized claims and reports the actual state. `queued` does not
+mean remembered. Launch a returned `workerCommand` only for queued work. Never
+retry a duplicate terminal candidate or bypass a worker or policy rejection. The compiler searches
 first and stores at most one verified inferred Memory, discards the candidate, or
 returns `needs-review`. Every accepted worker write uses:
 

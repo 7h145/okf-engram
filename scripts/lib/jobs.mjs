@@ -577,9 +577,37 @@ function validateArtifactIngestOptions(resources, options, { maximum = MAX_RESOU
   return { instruction: instruction.trim(), ...validateWorkerOptions(options) };
 }
 
+// Do not run a probe with project privileges. Resolve the same executable for
+// preflight and launch, ignoring relative PATH entries that can select project code.
+async function workerExecutable() {
+  const name = process.platform === "win32" ? "pi.exe" : "pi";
+  for (const directory of (process.env.PATH ?? "").split(path.delimiter)) {
+    if (!path.isAbsolute(directory)) continue;
+    const file = path.join(directory, name);
+    try {
+      if (!(await fs.stat(file)).isFile()) continue;
+      await fs.access(file, fsSync.constants.X_OK);
+      return file;
+    } catch (error) {
+      if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM", "ELOOP"].includes(error.code)) throw error;
+    }
+  }
+}
+
+function workerUnavailable(message) {
+  return errors.validation(`No executable console Pi on PATH. ${message}`, { reason: "worker-unavailable" });
+}
+
+async function checkEnqueueWorker(options) {
+  if (options.requireWorker && !(await workerExecutable())) {
+    throw workerUnavailable("No new job was queued.");
+  }
+}
+
 export async function enqueueArtifactIngestJob(context, resources, options = {}) {
   requireInitialized(context);
   const validated = validateArtifactIngestOptions(resources, options);
+  await checkEnqueueWorker(options);
   const capturedResources = [];
   for (const resource of resources) {
     const digest = await digestResource(resource, context.projectRoot, { maxBytes: MAX_SOURCE_BYTES });
@@ -687,6 +715,7 @@ export async function enqueueArtifactIngestBatch(context, resources, options = {
   requireInitialized(context);
   const orderedResources = [...resources].sort((a, b) => a.localeCompare(b));
   const validated = validateArtifactIngestOptions(orderedResources, options, { maximum: MAX_BATCH_RESOURCES });
+  await checkEnqueueWorker(options);
   const capturedResources = [];
   for (const resource of orderedResources) {
     const digest = await digestResource(resource, context.projectRoot, { maxBytes: MAX_SOURCE_BYTES });
@@ -875,6 +904,7 @@ export async function enqueueInferredMemoryJob(context, candidate, options = {})
     await requireAutomaticMemoryEnabledLocked(context, options.policyGeneration);
     const sensitiveData = await getSensitiveDataPolicyStatus(context, { tolerateInvalid: true });
     if (sensitiveData.sensitiveData !== "allow") assertCandidateSensitivityAllowed(validated);
+    await checkEnqueueWorker(options);
     return withJobsLock(context, async () => {
       const listed = await listJobIds(context);
       if (listed.ids.length >= MAX_JOBS) throw errors.validation(`Job store reached its ${MAX_JOBS}-record limit`);
@@ -1811,7 +1841,9 @@ async function runQueuedJob(context, queued) {
       });
     }
   }
+  const executable = await workerExecutable();
   const before = await snapshotBundle(context);
+  const queuedState = job.state;
   const claimed = await withJobsLock(context, async () => {
     const latest = await readJob(context, job.capsule.jobId);
     if (latest.state.state !== "queued") return undefined;
@@ -1875,6 +1907,19 @@ async function runQueuedJob(context, queued) {
       });
     }
   }
+  // Drift, cancellation and revoked permission must take effect even without
+  // a worker. Otherwise release the untouched claim, not a whole queue of failures.
+  if (!executable) {
+    const cancelled = await withJobsLock(context, async () => {
+      if (await pathExists(path.join(job.directory, "cancel.json"))) return true;
+      await writeJson(path.join(job.directory, "state.json"), queuedState);
+      return false;
+    });
+    if (cancelled) {
+      return terminalize(context, job, "cancelled", { reason: "cancelled-before-worker-start", changes: [] });
+    }
+    throw workerUnavailable("The job remains queued. Run it in a worker environment or cancel it.");
+  }
   const attemptSuffix = job.state.attempt === 1 ? "" : `-${job.state.attempt}`;
   const reportPath = path.join(job.directory, `worker-report${attemptSuffix}.json`);
   const eventsPath = path.join(job.directory, `events${attemptSuffix}.jsonl`);
@@ -1911,7 +1956,7 @@ async function runQueuedJob(context, queued) {
   for (const key of ["PI_SESSION_ID", "PI_SESSION_FILE", "PI_PROVIDER", "PI_MODEL", "PI_REASONING_LEVEL"])
     delete env[key];
 
-  const child = spawn("pi", args, {
+  const child = spawn(executable, args, {
     cwd: job.capsule.corpus.projectRootPath,
     env,
     detached: process.platform !== "win32",
@@ -2056,8 +2101,9 @@ async function runQueuedJob(context, queued) {
     });
   }
   if (!report) {
+    const failure = exit.error ? "worker-start-failed" : "missing-worker-report";
     return terminalize(context, job, changes.length ? "needs-review" : "failed", {
-      reason: changes.length ? "unreported-bundle-change" : (terminationReason ?? "missing-worker-report"),
+      reason: changes.length ? "unreported-bundle-change" : (terminationReason ?? failure),
       changes,
       worker,
       bundleValidation,
