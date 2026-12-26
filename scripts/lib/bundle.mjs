@@ -56,7 +56,7 @@ function qualifyForCorpus(value, descriptor) {
   return { ...value, ...corpusReference(descriptor) };
 }
 
-const STATUS_PROFILE_ISSUE_LIMIT = 16;
+const ISSUE_PREVIEW_LIMIT = 16;
 
 function globalProfileIssues(concepts) {
   const issues = [];
@@ -362,10 +362,36 @@ export async function listConcepts(context, { type } = {}) {
   };
 }
 
+async function requireSearchableCorpus(context, scanIssues) {
+  let blocking = scanIssues.filter((issue) => issue.severity === "error");
+  // Link resolution already checked reserved files. Do not run full validation:
+  // search must never reopen source files or require up-to-date generated indexes.
+  if (!blocking.length && !isLinkedCorpus(context)) {
+    const reserved = [
+      ...await inspectExistingIndexes(context.bundle),
+      ...await inspectExistingLogs(context.bundle),
+    ];
+    blocking = reserved.filter((issue) => issue.severity === "error");
+  }
+  if (!blocking.length) return;
+
+  const reference = context.method === "explicit-bundle"
+    ? { corpusContext: "explicit-bundle" }
+    : corpusReference(context);
+  const label = reference.corpusLinkName ? `@${reference.corpusLinkName}` : reference.corpusContext;
+  const issues = blocking.slice(0, ISSUE_PREVIEW_LIMIT);
+  const first = issues[0];
+  throw errors.validation(
+    `Cannot search ${label}: ${first.code} at ${JSON.stringify(first.id ?? first.path)}; run corpus validate`,
+    { ...reference, issues, issuesOmitted: blocking.length - issues.length },
+  );
+}
+
 export async function searchCorpus(context, query, options = {}) {
   await assertBundle(context);
   const { concepts, issues } = await scanBundle(context.bundle);
   requireReadableGlobalCorpus(context, concepts, issues);
+  await requireSearchableCorpus(context, issues);
   return { results: searchConcepts(query, concepts, options), issues };
 }
 
@@ -995,7 +1021,7 @@ export async function inspectCorpusStatus(context) {
   for (const item of concepts) byType[item.envelope.type] = (byType[item.envelope.type] ?? 0) + 1;
   const statusErrors = [...issues, ...profileIssues, ...indexIssues]
     .filter((issue) => issue.severity === "error");
-  const boundedProfileIssues = profileIssues.slice(0, STATUS_PROFILE_ISSUE_LIMIT).map((issue) => ({
+  const boundedProfileIssues = profileIssues.slice(0, ISSUE_PREVIEW_LIMIT).map((issue) => ({
     code: issue.code,
     id: issue.id,
     message: issue.message,

@@ -109,6 +109,35 @@ test("YAML diagnostics locate errors without quoting concept or index content", 
   }
 });
 
+test("search rejects conformance errors, not profile warnings or stale indexes", async (t) => {
+  const { root, bundle } = await project(t);
+  const options = ["--corpus-context", "project", "--project-root-path", root];
+  const search = ["concepts", "search", "--query", "visible", ...options];
+  const file = path.join(bundle, "note.md");
+  await fs.writeFile(file, "---\ntitle: Missing type\n---\nVisible\n");
+  let result = await run(search);
+  assert.equal(result.code, 4);
+  assert.equal(JSON.parse(result.stderr).details.issues[0].code, "type-required");
+
+  await fs.writeFile(file, "---\ntype: Note\n---\nVisible\n");
+  result = await run(search);
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).results[0].id, "note");
+  assert.ok(JSON.parse(result.stdout).issues.some((issue) => issue.code === "title-required"));
+
+  for (const [name, code] of [["log.md", "invalid-log"], ["index.md", "invalid-root-index"]]) {
+    const target = path.join(bundle, name);
+    await fs.writeFile(target, "Malformed\n");
+    result = await run(search);
+    assert.equal(result.code, 4);
+    assert.equal(JSON.parse(result.stderr).details.issues[0].code, code);
+    assert.equal((await run(["corpus", "status", ...options])).code, 0);
+    assert.equal((await run(["corpus", "repair-indexes", ...options])).code, 4);
+    assert.equal(await fs.readFile(target, "utf8"), "Malformed\n");
+    await fs.rm(target);
+  }
+});
+
 test("R4 malformed root index is a conformance error and fix never overwrites it", async (t) => {
   const { root, bundle } = await project(t);
   const index = path.join(bundle, "index.md");
