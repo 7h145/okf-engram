@@ -56,7 +56,7 @@ function qualifyForCorpus(value, descriptor) {
   return { ...value, ...corpusReference(descriptor) };
 }
 
-const STATUS_PROFILE_ISSUE_LIMIT = 16;
+const ISSUE_PREVIEW_LIMIT = 16;
 
 function globalProfileIssues(concepts) {
   const issues = [];
@@ -357,15 +357,42 @@ export async function listConcepts(context, { type } = {}) {
   const { concepts, issues } = await scanBundle(context.bundle);
   requireReadableGlobalCorpus(context, concepts, issues);
   return {
+    ...(issues.some((issue) => issue.severity === "error") ? { incomplete: true } : {}),
     concepts: concepts.filter((item) => !type || item.envelope.type === type).map((item) => item.envelope),
     issues,
   };
+}
+
+async function requireSearchableCorpus(context, scanIssues) {
+  let blocking = scanIssues.filter((issue) => issue.severity === "error");
+  // Link resolution already checked reserved files. Do not run full validation:
+  // search must never reopen source files or require up-to-date generated indexes.
+  if (!blocking.length && !isLinkedCorpus(context)) {
+    const reserved = [
+      ...await inspectExistingIndexes(context.bundle),
+      ...await inspectExistingLogs(context.bundle),
+    ];
+    blocking = reserved.filter((issue) => issue.severity === "error");
+  }
+  if (!blocking.length) return;
+
+  const reference = context.method === "explicit-bundle"
+    ? { corpusContext: "explicit-bundle" }
+    : corpusReference(context);
+  const label = reference.corpusLinkName ? `@${reference.corpusLinkName}` : reference.corpusContext;
+  const issues = blocking.slice(0, ISSUE_PREVIEW_LIMIT);
+  const first = issues[0];
+  throw errors.validation(
+    `Cannot search ${label}: ${first.code} at ${JSON.stringify(first.id ?? first.path)}; run corpus validate`,
+    { ...reference, issues, issuesOmitted: blocking.length - issues.length },
+  );
 }
 
 export async function searchCorpus(context, query, options = {}) {
   await assertBundle(context);
   const { concepts, issues } = await scanBundle(context.bundle);
   requireReadableGlobalCorpus(context, concepts, issues);
+  await requireSearchableCorpus(context, issues);
   return { results: searchConcepts(query, concepts, options), issues };
 }
 
@@ -381,6 +408,7 @@ export async function listCorpora(descriptors, options = {}) {
   );
   return {
     corpora: listed.map(corpusReference),
+    ...(listed.some((item) => item.list.incomplete) ? { incomplete: true } : {}),
     concepts: listed.flatMap((item) =>
       item.list.concepts.map((concept) => qualifyForCorpus(concept, item)),
     ),
@@ -490,11 +518,23 @@ async function linkIssues(bundle, concepts) {
   return issues;
 }
 
-export async function inspectSourceClaims(context, id) {
+async function scanSourceConcepts(context, id) {
   await assertBundle(context);
-  const { concepts } = await scanBundle(context.bundle);
+  const { concepts, issues } = await scanBundle(context.bundle);
   const selected = id ? concepts.filter((item) => item.id === id) : concepts;
-  if (id && !selected.length) throw errors.notFound(`Concept ${id}`);
+  const failures = issues.filter((issue) => issue.severity === "error" && (!id || issue.id === id));
+  // A file rejected by the parser is not an absent concept or evidence of zero claims.
+  if (id && !selected.length && !failures.length) throw errors.notFound(`Concept ${id}`);
+  const coverage = failures.length ? { incomplete: true, issues: failures } : {};
+  return { selected, coverage };
+}
+
+export async function inspectSourceClaims(context, id) {
+  const { selected, coverage } = await scanSourceConcepts(context, id);
+  return { ...coverage, sourceClaims: await checkSourceClaims(context, selected) };
+}
+
+async function checkSourceClaims(context, selected) {
   const results = [];
   for (const item of selected) {
     const sources = item.concept.data.sources;
@@ -669,10 +709,7 @@ async function inspectSummaryLive(context, resource, expectedDigests) {
 }
 
 export async function listSourceFiles(context, id) {
-  await assertBundle(context);
-  const { concepts } = await scanBundle(context.bundle);
-  const selected = id ? concepts.filter((item) => item.id === id) : concepts;
-  if (id && !selected.length) throw errors.notFound(`Concept ${id}`);
+  const { selected, coverage } = await scanSourceConcepts(context, id);
 
   const grouped = new Map();
   const nonFileResources = new Set();
@@ -745,6 +782,7 @@ export async function listSourceFiles(context, id) {
       compareText(left.conceptId, right.conceptId) || (left.sourceIndex ?? -1) - (right.sourceIndex ?? -1),
   );
   return {
+    ...coverage,
     sourceFiles,
     invalidClaims,
     totals: {
@@ -758,10 +796,7 @@ export async function listSourceFiles(context, id) {
 }
 
 export async function inventorySources(context, id) {
-  await assertBundle(context);
-  const { concepts } = await scanBundle(context.bundle);
-  const selected = id ? concepts.filter((item) => item.id === id) : concepts;
-  if (id && !selected.length) throw errors.notFound(`Concept ${id}`);
+  const { selected, coverage } = await scanSourceConcepts(context, id);
 
   const grouped = new Map();
   const invalidClaims = [];
@@ -878,6 +913,7 @@ export async function inventorySources(context, id) {
     SUMMARY_STATES.map((state) => [state, resources.filter((item) => item.state === state).length]),
   );
   return {
+    ...coverage,
     resources,
     invalidClaims,
     totals: {
@@ -911,7 +947,7 @@ export async function validateCorpus(context, { fix = false } = {}) {
         message: `Generated index is ${reason}`,
       }),
     );
-    const sources = isGlobalCorpus(context) || isLinkedCorpus(context) ? [] : await inspectSourceClaims(context);
+    const sources = isGlobalCorpus(context) || isLinkedCorpus(context) ? [] : await checkSourceClaims(context, concepts);
     if (sources.some(
       (item) => item.reason === "project-root-unavailable" || item.gitState === "not-checkable",
     )) {
@@ -974,7 +1010,7 @@ export async function inspectCorpusStatus(context) {
   const profileIssues = isGlobalCorpus(context) ? globalProfileIssues(concepts) : [];
   const { drift, issues: indexIssues } = await indexDrift(concepts, context.bundle);
   const git = isGlobalCorpus(context) || isLinkedCorpus(context) ? undefined : await gitTrackingState(context);
-  const sources = isGlobalCorpus(context) || isLinkedCorpus(context) ? [] : await inspectSourceClaims(context);
+  const sources = isGlobalCorpus(context) || isLinkedCorpus(context) ? [] : await checkSourceClaims(context, concepts);
   const automaticMemory = isGlobalCorpus(context) || isLinkedCorpus(context)
     ? { available: false, automaticMemory: "off" }
     : await getAutomaticMemoryPolicyStatus(context, {
@@ -995,7 +1031,7 @@ export async function inspectCorpusStatus(context) {
   for (const item of concepts) byType[item.envelope.type] = (byType[item.envelope.type] ?? 0) + 1;
   const statusErrors = [...issues, ...profileIssues, ...indexIssues]
     .filter((issue) => issue.severity === "error");
-  const boundedProfileIssues = profileIssues.slice(0, STATUS_PROFILE_ISSUE_LIMIT).map((issue) => ({
+  const boundedProfileIssues = profileIssues.slice(0, ISSUE_PREVIEW_LIMIT).map((issue) => ({
     code: issue.code,
     id: issue.id,
     message: issue.message,

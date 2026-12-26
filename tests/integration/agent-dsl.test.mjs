@@ -73,6 +73,17 @@ test("agent help defines every domain and distinguishes semantic workflows from 
   assert.match(result.stdout, /corpus links add/);
   assert.match(result.stdout, /--linked-corpus-name NAME/);
   assert.match(result.stdout, /--corpus-read-set all\|linked/);
+  assert.match(result.stdout, /Links alone are valid/);
+  assert.match(result.stdout, /--corpus-read-set all\|linked alone, never with explicit selectors/);
+  for (const operation of [
+    "corpus locate", "corpus status", "corpus validate", "memory recall",
+    "concepts list", "concepts search", "concepts read",
+  ]) {
+    assert.match(result.stdout, new RegExp(`${operation} +READ_SELECTION`));
+  }
+  assert.match(result.stdout, /knowledge ingest +--corpus-context project\n/);
+  assert.match(result.stdout, /sources list +--corpus-context project /);
+  assert.match(result.stdout, /--corpus-bundle-path PATH may replace the selection/);
   assert.match(result.stdout, /exact, case-sensitive, open OKF value/i);
   assert.match(result.stdout, /explicit external, non-portable local-file locator/i);
   assert.match(result.stdout, /guarded mode governs retained knowledge/i);

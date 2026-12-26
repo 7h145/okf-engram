@@ -193,6 +193,49 @@ test("M6 links lifecycle and context-qualified N-way reads stay read-only", asyn
   assert.equal(result.code, 7);
 });
 
+test("mixed selectors break search ties in request order and text retains each supplier", async (t) => {
+  const f = await fixture(t);
+  const note = '---\ntype: Note\ntitle: "Database\\nproject\\tforged"\n---\nShared knowledge.\n';
+  for (const project of [f.active, f.first, f.second]) {
+    await fs.writeFile(path.join(f.bundle(project), "database.md"), note);
+  }
+  assert.equal((await addLink(f, "first", f.first)).code, 0);
+  assert.equal((await addLink(f, "second", f.second)).code, 0);
+  const selectors = [
+    "--linked-corpus-name", "second", ...projectOptions(f.active), "--linked-corpus-name", "first",
+  ];
+  const options = { env: f.env };
+  const search = ["concepts", "search", ...selectors, "--query", "database"];
+  const limited = await run([...search, "--result-limit", "1"], options);
+  assert.equal(limited.code, 0, limited.stderr);
+  const output = JSON.parse(limited.stdout);
+  assert.deepEqual(output.corpora, [
+    { corpusContext: "linked", corpusLinkName: "second" },
+    { corpusContext: "project" },
+    { corpusContext: "linked", corpusLinkName: "first" },
+  ]);
+  assert.deepEqual(output.results.map((item) => item.corpusLinkName), ["second"]);
+
+  const text = ["--output-format", "text"];
+  for (const args of [search, ["concepts", "list", ...selectors]]) {
+    const result = await run([...args, ...text], options);
+    assert.equal(result.code, 0, result.stderr);
+    const rows = result.stdout.split("\n").filter((line) => line.includes("\tdatabase\tNote\t"));
+    assert.deepEqual(rows.map((line) => line.split("\t")[0]), ["linked @second", "project", "linked @first"]);
+    assert.doesNotMatch(result.stdout, /^project\tforged/m);
+    assert.match(result.stdout, /^linked @second\twarning: description-required/m);
+    assert.match(result.stdout, /^project\twarning: description-required/m);
+  }
+
+  const read = await run([
+    "concepts", "read", ...linkedOptions(f.active, "second"), "--concept-id", "database", ...text,
+  ], options);
+  assert.equal(read.code, 0, read.stderr);
+  assert.equal(read.stdout, note);
+  assert.match(read.stderr, /linked @second/);
+  assert.match(read.stderr, /SHA-256: [a-f0-9]{64}/);
+});
+
 test("M6 aggregate read sets omit absent global but retain configured links", async (t) => {
   const f = await fixture(t);
   await writeConcept(f, f.active, "project/only", "Project knowledge", "Project-only answer.");

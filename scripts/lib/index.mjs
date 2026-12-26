@@ -3,7 +3,7 @@ import path from "node:path";
 import { parseDocument as parseYamlDocument } from "yaml";
 import { atomicWrite, pathExists } from "./io.mjs";
 import { rejectInternalSymlinks } from "./paths.mjs";
-import { splitFrontmatter } from "./document.mjs";
+import { splitFrontmatter, yamlErrorLocation } from "./document.mjs";
 import { errors } from "./errors.mjs";
 
 const START = "<!-- engram:index:start -->";
@@ -98,13 +98,13 @@ export function validateRootIndex(text, file = "index.md") {
   }
   const yaml = parseYamlDocument(yamlText, { prettyErrors: true, strict: true, uniqueKeys: true });
   if (yaml.errors.length) {
-    throw errors.validation(`Invalid Engram root index ${file}: ${yaml.errors[0].message}`);
+    throw errors.validation(`Invalid Engram root index ${file}: invalid YAML: ${yamlErrorLocation(yaml.errors[0])}`);
   }
   let data;
   try {
     data = yaml.toJS({ maxAliasCount: 50 });
-  } catch (error) {
-    throw errors.validation(`Invalid Engram root index ${file}: ${error.message}`);
+  } catch {
+    throw errors.validation(`Invalid Engram root index ${file}: could not resolve YAML values or aliases`);
   }
   if (!data || typeof data !== "object" || Array.isArray(data) || data.okf_version !== "0.2") {
     throw errors.validation(`Existing index does not declare string okf_version "0.2": ${file}`);

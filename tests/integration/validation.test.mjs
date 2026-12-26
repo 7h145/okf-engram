@@ -95,6 +95,108 @@ Still searchable.
   assert.equal(JSON.parse(result.stdout).results[0].id, "bad-sources");
 });
 
+test("diagnostics keep readable rows and flag incomplete concept and source coverage", async (t) => {
+  const { root, bundle } = await project(t);
+  const options = ["--corpus-context", "project", "--project-root-path", root];
+  await fs.writeFile(path.join(bundle, "broken.md"), "---\ntype: [PRIVATE-VALUE\n---\nBody\n");
+  await fs.writeFile(path.join(bundle, "untyped.md"), "---\ntitle: Missing type\n---\nBody\n");
+  await fs.writeFile(path.join(bundle, "good.md"), `---
+type: Note
+sources:
+  - resource: project:missing.md
+    digest: sha256:${"a".repeat(64)}
+---
+Body
+`);
+  const status = await run(["corpus", "status", ...options]);
+  assert.equal(status.code, 0, status.stderr);
+  assert.equal(JSON.parse(status.stdout).valid, false);
+  assert.equal(JSON.parse(status.stdout).sourceStates.missing, 1);
+  const validation = await run(["corpus", "validate", ...options]);
+  assert.equal(validation.code, 4);
+  assert.equal(JSON.parse(validation.stdout).counts.errors, 2);
+
+  for (const [domain, operation, rows] of [
+    ["concepts", "list", "concepts"],
+    ["sources", "list", "sourceFiles"],
+    ["sources", "check", "sourceClaims"],
+    ["sources", "inventory", "resources"],
+  ]) {
+    const args = [domain, operation, ...options];
+    const result = await run(args);
+    assert.equal(result.code, 0, result.stderr);
+    const output = JSON.parse(result.stdout);
+    assert.equal(output.incomplete, true);
+    assert.ok(output.issues.some((issue) => issue.id === "broken" && issue.code === "parse-error"));
+    assert.ok(output.issues.some((issue) => issue.id === "untyped" && issue.code === "type-required"));
+    assert.ok(output[rows].some((item) => item.id === "good" || item.conceptIds?.includes("good")));
+    assert.doesNotMatch(result.stdout, /PRIVATE-VALUE/);
+
+    const text = await run([...args, "--output-format", "text"]);
+    assert.equal(text.code, 0, text.stderr);
+    assert.match(text.stdout, /incomplete/i);
+    assert.match(text.stdout, /parse-error/);
+    assert.match(text.stdout, /broken/);
+    assert.doesNotMatch(text.stdout, /PRIVATE-VALUE/);
+
+    if (domain === "sources") {
+      const broken = await run([...args, "--concept-id", "broken"]);
+      assert.equal(broken.code, 0, broken.stderr);
+      const partial = JSON.parse(broken.stdout);
+      assert.equal(partial.incomplete, true);
+      assert.deepEqual(partial[rows], []);
+      assert.deepEqual(partial.issues.map((issue) => issue.id), ["broken"]);
+      const good = await run([...args, "--concept-id", "good"]);
+      assert.equal(good.code, 0, good.stderr);
+      assert.equal(JSON.parse(good.stdout).incomplete, undefined);
+      assert.equal(JSON.parse(good.stdout)[rows].length, 1);
+    }
+  }
+});
+
+test("YAML diagnostics locate errors without quoting concept or index content", async (t) => {
+  const { root, bundle } = await project(t);
+  const options = ["--corpus-context", "project", "--project-root-path", root];
+  const malformed = "---\ntype: Note\ntype: PRIVATE-VALUE\n---\nBody\n";
+  for (const name of ["bad.md", "index.md"]) await fs.writeFile(path.join(bundle, name), malformed);
+  for (const command of [["concepts", "read", "--concept-id", "bad"], ["corpus", "validate"]]) {
+    const result = await run([...command, ...options]);
+    assert.equal(result.code, 4);
+    const output = result.stdout + result.stderr;
+    assert.match(output, /DUPLICATE_KEY at line 3, column 1/);
+    assert.doesNotMatch(output, /PRIVATE-VALUE/);
+  }
+});
+
+test("search rejects conformance errors, not profile warnings or stale indexes", async (t) => {
+  const { root, bundle } = await project(t);
+  const options = ["--corpus-context", "project", "--project-root-path", root];
+  const search = ["concepts", "search", "--query", "visible", ...options];
+  const file = path.join(bundle, "note.md");
+  await fs.writeFile(file, "---\ntitle: Missing type\n---\nVisible\n");
+  let result = await run(search);
+  assert.equal(result.code, 4);
+  assert.equal(JSON.parse(result.stderr).details.issues[0].code, "type-required");
+
+  await fs.writeFile(file, "---\ntype: Note\n---\nVisible\n");
+  result = await run(search);
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).results[0].id, "note");
+  assert.ok(JSON.parse(result.stdout).issues.some((issue) => issue.code === "title-required"));
+
+  for (const [name, code] of [["log.md", "invalid-log"], ["index.md", "invalid-root-index"]]) {
+    const target = path.join(bundle, name);
+    await fs.writeFile(target, "Malformed\n");
+    result = await run(search);
+    assert.equal(result.code, 4);
+    assert.equal(JSON.parse(result.stderr).details.issues[0].code, code);
+    assert.equal((await run(["corpus", "status", ...options])).code, 0);
+    assert.equal((await run(["corpus", "repair-indexes", ...options])).code, 4);
+    assert.equal(await fs.readFile(target, "utf8"), "Malformed\n");
+    await fs.rm(target);
+  }
+});
+
 test("R4 malformed root index is a conformance error and fix never overwrites it", async (t) => {
   const { root, bundle } = await project(t);
   const index = path.join(bundle, "index.md");

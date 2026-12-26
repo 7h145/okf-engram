@@ -119,73 +119,70 @@ Operation kinds:
   [S] semantic workflow interpreted by the active Engram skill
   [D] deterministic helper operation
 
+READ_SELECTION — choose one form:
+  Explicit: one or more --corpus-context project|global or --linked-corpus-name NAME.
+      Links alone are valid. Repeat or mix the options without duplicates;
+      the requested order breaks search score ties before the total limit.
+  Aggregate: --corpus-read-set all|linked alone, never with explicit selectors.
+
+Expert override: --corpus-bundle-path PATH may replace the selection for
+  deterministic corpus (except links), concepts and sources operations.
+  It cannot authorize automatic-inferred-memory writes.
+
 Corpus — the OKF knowledge aggregate: location, health, validation, indexes, and links.
-  [D] corpus initialize       --corpus-context CONTEXT
+  [D] corpus initialize       --corpus-context project|global
       Managed project/global init creates a missing adjacent discovery README;
       project init also returns concise optional .gitignore suggestions.
-  [D] corpus locate           --corpus-context CONTEXT... [--linked-corpus-name NAME]...
-                              [--corpus-read-set all|linked]
-  [D] corpus status           --corpus-context CONTEXT... [--linked-corpus-name NAME]...
-                              [--corpus-read-set all|linked]
-  [D] corpus validate         --corpus-context CONTEXT... [--linked-corpus-name NAME]...
-                              [--corpus-read-set all|linked]
-  [D] corpus repair-indexes   --corpus-context CONTEXT
+  [D] corpus locate           READ_SELECTION
+  [D] corpus status           READ_SELECTION
+  [D] corpus validate         READ_SELECTION
+  [D] corpus repair-indexes   --corpus-context project|global
   [D] corpus links list       --corpus-context project
   [D] corpus links add        --corpus-context project --link-name NAME
                               --linked-corpus-path PATH
   [D] corpus links remove     --corpus-context project --link-name NAME
 
 Knowledge — semantic incorporation of external artifacts into a corpus.
-  [S] knowledge ingest        --corpus-context CONTEXT
+  [S] knowledge ingest        --corpus-context project
                               --source-resource RESOURCE...
                               [--ingest-instruction TEXT]
 
 Memory — semantic remembering and selective retrieval from corpora.
-  [S] memory remember         --corpus-context CONTEXT
+  [S] memory remember         --corpus-context project|global
                               --memory-statement TEXT
-  [S] memory recall           --corpus-context CONTEXT...
-                              [--linked-corpus-name NAME]...
-                              [--corpus-read-set all|linked]
-                              --recall-question TEXT
+  [S] memory recall           READ_SELECTION --recall-question TEXT
 
 Concepts — deterministic operations on individual OKF concept documents.
-  [D] concepts list           --corpus-context CONTEXT...
-                              [--linked-corpus-name NAME]...
-                              [--corpus-read-set all|linked] [--concept-type TYPE]
+  [D] concepts list           READ_SELECTION [--concept-type TYPE]
       TYPE is an exact, case-sensitive, open OKF value (for example Concept or Memory).
-  [D] concepts search         --corpus-context CONTEXT...
-                              [--linked-corpus-name NAME]...
-                              [--corpus-read-set all|linked]
-                              --query TEXT [--result-limit INTEGER]
+  [D] concepts search         READ_SELECTION --query TEXT [--result-limit INTEGER]
                               [--include-deprecated]
-  [D] concepts read           --corpus-context CONTEXT...
-                              [--linked-corpus-name NAME]...
-                              [--corpus-read-set all|linked] --concept-id ID
-  [D] concepts write          --corpus-context CONTEXT --concept-id ID
+  [D] concepts read           READ_SELECTION --concept-id ID
+  [D] concepts write          --corpus-context project|global --concept-id ID
                               --document-file-path PATH
                               [--expected-current-sha256 SHA256]
                               [--write-mode explicit|automatic-inferred-memory]
                               [--automatic-memory-policy-generation INTEGER]
-  [D] concepts deprecate      --corpus-context CONTEXT --concept-id ID
+  [D] concepts deprecate      --corpus-context project|global --concept-id ID
                               --reason TEXT --expected-current-sha256 SHA256
-  [D] concepts delete         --corpus-context CONTEXT --concept-id ID
+  [D] concepts delete         --corpus-context project|global --concept-id ID
                               --expected-current-sha256 SHA256
                               --confirm-current-tree-deletion
 
 Sources — project/explicit-bundle evidence capture, reopening, and freshness checks.
-  [D] sources digest          --corpus-context CONTEXT --source-resource RESOURCE
-  [D] sources capture         --corpus-context CONTEXT --source-resource RESOURCE
+  [D] sources digest          --corpus-context project --source-resource RESOURCE
+  [D] sources capture         --corpus-context project --source-resource RESOURCE
                               --output-file-path PATH
                               [--source-selector-kind KIND
                                --source-selector-value VALUE]
                               [--selected-region-output-file-path PATH]
                               [--git-revision REVISION]
-  [D] sources resolve         --corpus-context CONTEXT --concept-id ID
+  [D] sources resolve         --corpus-context project --concept-id ID
                               --source-id ID --output-file-path PATH
                               [--selected-region-output-file-path PATH]
-  [D] sources list            --corpus-context CONTEXT [--concept-id ID]
-  [D] sources check           --corpus-context CONTEXT [--concept-id ID]
-  [D] sources inventory       --corpus-context CONTEXT [--concept-id ID]
+  [D] sources list            --corpus-context project [--concept-id ID]
+  [D] sources check           --corpus-context project [--concept-id ID]
+  [D] sources inventory       --corpus-context project [--concept-id ID]
       project:PATH is contained by the project root. file:///ABSOLUTE/PATH is an
       explicit external, non-portable local-file locator and may be outside it.
       Capture preserves exact selected bytes; guarded mode governs retained knowledge,
@@ -367,6 +364,9 @@ async function resolveCorpora(
   args,
   { projectOnly = false, allowBundleOverride = true, allowMultiple = false } = {},
 ) {
+  // takeOptions preserves order within each kind, but search ties depend on
+  // the original interleaving of built-ins and links.
+  const selectorOrder = args.filter((arg) => arg === "--corpus-context" || arg === "--linked-corpus-name");
   const corpusContexts = takeOptions(args, "--corpus-context");
   const corpusLinkNames = takeOptions(args, "--linked-corpus-name");
   const corpusReadSet = takeOption(args, "--corpus-read-set");
@@ -432,22 +432,25 @@ async function resolveCorpora(
   if (projectOnly && (corpusContexts.some((value) => value !== "project") || corpusLinkNames.length)) {
     throw errors.usage("This operation is available only in project corpus context");
   }
-  if (!corpusContexts.includes("project") && !corpusLinkNames.length && projectRootPath) {
+  if (!corpusContexts.includes("project") && !corpusLinkNames.length && projectRootPath !== undefined) {
     throw errors.usage("Global corpus context does not accept --project-root-path");
   }
 
   const projectContext = corpusContexts.includes("project") || corpusLinkNames.length
     ? await resolveProject({ projectRoot: projectRootPath })
     : undefined;
+  const links = corpusLinkNames.length ? await resolveCorpusLinks(projectContext, corpusLinkNames) : [];
   const descriptors = [];
-  for (const corpusContext of corpusContexts) {
+  for (const selector of selectorOrder) {
+    if (selector === "--linked-corpus-name") {
+      descriptors.push(links.shift());
+      continue;
+    }
+    const corpusContext = corpusContexts.shift();
     descriptors.push({
       corpusContext,
       context: corpusContext === "project" ? projectContext : await resolveGlobal(),
     });
-  }
-  if (corpusLinkNames.length) {
-    descriptors.push(...await resolveCorpusLinks(projectContext, corpusLinkNames));
   }
   const bundlePaths = descriptors.map((descriptor) => descriptor.context.bundle);
   if (new Set(bundlePaths).size !== bundlePaths.length) {
@@ -514,10 +517,10 @@ function attachCorpusContext(
   result,
   corpusContext,
   operation,
-  { arrayProperty = "items", corpusLinkName } = {},
+  corpusLinkName,
 ) {
   const reference = { corpusContext, ...(corpusLinkName ? { corpusLinkName } : {}) };
-  if (Array.isArray(result)) return { ...reference, [arrayProperty]: result };
+  if (Array.isArray(result)) return { ...reference, items: result };
   const canonical = canonicalizeResultFields(result, operation);
   if (canonical && typeof canonical === "object") return { ...reference, ...canonical };
   return { ...reference, value: canonical };
@@ -535,22 +538,41 @@ function printCorpusLocation(result) {
   console.log(`Initialized: ${result.initialized ? "yes" : "no"}`);
 }
 
+function corpusLabel(item) {
+  return item.corpusLinkName ? `linked @${item.corpusLinkName}` : item.corpusContext;
+}
+
+function printScanIssues(result) {
+  if (result.incomplete) console.log("Incomplete coverage: concept errors found. Run corpus validate.");
+  for (const issue of result.issues ?? []) {
+    const context = corpusLabel(issue) ?? corpusLabel(result);
+    console.log(`${context}\t${issue.severity}: ${issue.code} at ${JSON.stringify(issue.id ?? issue.path)}`);
+  }
+}
+
+function printConceptRow(item) {
+  const fields = [corpusLabel(item), item.id, item.type, item.title];
+  if (item.score !== undefined) fields.push(`${item.description} [${item.score}]`);
+  // Multiline metadata must not look like a row from another corpus.
+  console.log(fields.map((value) => /[\t\r\n]/.test(value) ? JSON.stringify(value) : value).join("\t"));
+}
+
 function printText(result, operation) {
   if (operation === "concepts.read") {
     process.stdout.write(result.text);
+    console.error(`Corpus: ${corpusLabel(result)}`);
     console.error(`SHA-256: ${result.hash}`);
     return;
   }
   if (operation === "concepts.search") {
+    printScanIssues(result);
     if (!result.results.length) console.log("No matching concepts.");
-    for (const item of result.results) {
-      const context = item.corpusContext ? `${item.corpusContext}\t` : "";
-      console.log(`${context}${item.id}\t${item.type}\t${item.title}\t${item.description} [${item.score}]`);
-    }
+    for (const item of result.results) printConceptRow(item);
     return;
   }
   if (operation === "concepts.list") {
-    for (const item of result.concepts) console.log(`${item.id}\t${item.type}\t${item.title}`);
+    printScanIssues(result);
+    for (const item of result.concepts) printConceptRow(item);
     return;
   }
   if (operation === "corpus.locate") {
@@ -578,7 +600,7 @@ function printText(result, operation) {
         for (const suggestion of result.gitignoreSuggestions) console.log(suggestion);
       }
       console.log("Optional: run /engram wire to add the project reminder; this does not enable automatic memory.");
-    } else {
+    } else if (result.corpusContext === "global") {
       console.log("Global memory remains explicit; initialization enables no automatic inference or fallback.");
     }
     return;
@@ -615,6 +637,7 @@ function printText(result, operation) {
     return;
   }
   if (operation === "sources.list") {
+    printScanIssues(result);
     console.log("STATE\tFILE\tRESOURCE\tCONCEPTS");
     for (const item of result.sourceFiles) {
       console.log(
@@ -632,6 +655,7 @@ function printText(result, operation) {
     return;
   }
   if (operation === "sources.inventory") {
+    printScanIssues(result);
     console.log("STATE\tGIT\tREFS\tRESOURCE\tCONCEPTS");
     for (const item of result.resources) {
       console.log(
@@ -655,10 +679,10 @@ function printText(result, operation) {
 
 function printResult(
   result,
-  { outputFormat, operation, corpusContext, corpusLinkName, arrayProperty } = {},
+  { outputFormat, operation, corpusContext, corpusLinkName } = {},
 ) {
   const contextualResult = corpusContext
-    ? attachCorpusContext(result, corpusContext, operation, { arrayProperty, corpusLinkName })
+    ? attachCorpusContext(result, corpusContext, operation, corpusLinkName)
     : result;
   if (outputFormat === "json") {
     console.log(JSON.stringify(contextualResult, null, 2));
@@ -696,7 +720,6 @@ async function main(rawArgs = process.argv.slice(2)) {
   let result;
   let operation;
   let resolved;
-  let arrayProperty;
 
   switch (domain) {
     case "adapter": {
@@ -907,7 +930,7 @@ async function main(rawArgs = process.argv.slice(2)) {
       if (corpusContexts.some((value) => !["project", "global"].includes(value))) {
         throw errors.usage("--corpus-context must be project or global");
       }
-      if (!corpusContexts.includes("project") && !corpusLinkNames.length && projectRootPath) {
+      if (!corpusContexts.includes("project") && !corpusLinkNames.length && projectRootPath !== undefined) {
         throw errors.usage("Global-only memory operations do not accept --project-root-path");
       }
       requireNoArguments(args);
@@ -1287,10 +1310,7 @@ async function main(rawArgs = process.argv.slice(2)) {
         }
         if (operation === "list") result = await listSourceFiles(resolved.context, conceptId);
         else if (operation === "inventory") result = await inventorySources(resolved.context, conceptId);
-        else {
-          result = await inspectSourceClaims(resolved.context, conceptId);
-          arrayProperty = "sourceClaims";
-        }
+        else result = await inspectSourceClaims(resolved.context, conceptId);
       }
       break;
     }
@@ -1478,7 +1498,6 @@ async function main(rawArgs = process.argv.slice(2)) {
     operation: operationPath,
     corpusContext: resolved?.corpusContext,
     corpusLinkName: resolved?.corpusLinkName,
-    arrayProperty,
   });
   return ["corpus.validate", "corpus.repair-indexes"].includes(operationPath) && !result.valid ? 4 : 0;
 }

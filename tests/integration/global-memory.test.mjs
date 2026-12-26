@@ -331,6 +331,42 @@ test("M5 N-capable search keeps contexts distinct, bounded, explicit, and fail-c
   assert.match(JSON.parse(result.stderr).message, /\/engram @G init/);
 });
 
+test("an invalid project aborts search instead of returning only global hits", async (t) => {
+  const f = await fixture(t);
+  await fs.mkdir(f.project);
+  const project = ["--corpus-context", "project", "--project-root-path", f.project];
+  const initialized = await run(["corpus", "initialize", ...project], { env: f.env });
+  assert.equal(initialized.code, 0, initialized.stderr);
+  const bundle = JSON.parse(initialized.stdout).bundlePath;
+  assert.equal((await initializeGlobal(f)).code, 0);
+  const draft = await writeDraft(f.root, "global", memoryDraft("Database", "Global match."));
+  assert.equal((await writeGlobal(f, "memories/database", draft)).code, 0);
+
+  await fs.writeFile(path.join(bundle, "broken.md"), "---\ntype: [PRIVATE-VALUE\n---\nBody\n");
+  const search = ["concepts", "search", "--query", "database", "--result-limit", "1"];
+  for (const selection of [
+    project,
+    ["--corpus-context", "global", ...project],
+    ["--corpus-read-set", "all", "--project-root-path", f.project],
+    ["--corpus-bundle-path", bundle],
+  ]) {
+    const result = await run([...search, ...selection], { env: f.env });
+    assert.equal(result.code, 4, result.stderr);
+    assert.equal(result.stdout, "");
+    const error = JSON.parse(result.stderr);
+    assert.equal(error.error, "VALIDATION_ERROR");
+    assert.equal(error.details.corpusContext, selection.includes("--corpus-bundle-path") ? "explicit-bundle" : "project");
+    assert.equal(error.details.issues[0].code, "parse-error");
+    assert.equal(error.details.issues[0].id, "broken");
+    assert.doesNotMatch(result.stderr, /PRIVATE-VALUE/);
+  }
+  const text = await run([...search, ...project, "--output-format", "text"], { env: f.env });
+  assert.equal(text.code, 4);
+  assert.equal(text.stdout, "");
+  assert.match(text.stderr, /project.*parse-error.*broken/i);
+  assert.doesNotMatch(text.stderr, /PRIVATE-VALUE/);
+});
+
 test("M5 global conditional writes share one lock and preserve index closure", async (t) => {
   const f = await fixture(t, "engram global concurrent writes ");
   assert.equal((await initializeGlobal(f)).code, 0);
