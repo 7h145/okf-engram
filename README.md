@@ -223,6 +223,11 @@ location or reconcile them manually; Engram won't replay them elsewhere.
 /engram help                    show commands, setup, and policy controls
 ```
 
+Quote each argument that contains spaces: `/engram queue "release notes.md"`
+selects one file, whereas `/engram queue release notes.md` selects two. Use
+ordinary conversation for literal tabs, line breaks or empty arguments. If you
+update a separately installed prompt, keep it in sync with the skill.
+
 The same address prefixes work with browsing and retrieval commands. `/engram
 --help` shows the canonical agent interface. The slash grammar is intentionally
 strict; ask the agent normally for free-form work outside it.

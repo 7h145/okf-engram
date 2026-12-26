@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import http from "node:http";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { verifyPromptTransport } from "./prompt-transport.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -331,14 +332,7 @@ async function main() {
     if (matchingPrompts[0].argumentHint !== "[request]") {
       throw new Error("packed /engram prompt is not a thin invocation adapter");
     }
-    const expandedPrompt = expandPromptTemplate("/engram ls", matchingPrompts);
-    if (
-      !expandedPrompt.includes("Strict request preflight") ||
-      !expandedPrompt.includes("Engram request:\nls") ||
-      expandedPrompt.includes("$ARGUMENTS")
-    ) {
-      throw new Error("packed /engram prompt does not delegate and expand all request arguments");
-    }
+    verifyPromptTransport((command) => expandPromptTemplate(`/engram ${command}`.trimEnd(), matchingPrompts));
     const localSourceInfo = await piCommandSourceInfo(agentDir, project, root, "local");
     const localBridge = await discoverAdapterBridge(localSourceInfo);
     const localHandshake = await handshakeAdapterBridge(localBridge);

@@ -159,15 +159,22 @@ test("Pi prompt is transport-only and portable routing stays in the skill", asyn
   const prompt = await fs.readFile(path.join(repository, "prompts", "engram.md"), "utf8");
   const skill = await fs.readFile(path.join(repository, "SKILL.md"), "utf8");
   const development = await fs.readFile(path.join(repository, "DEVELOPMENT.md"), "utf8");
-  assert.ok(Buffer.byteLength(prompt) < 512, "Pi prompt must remain an invocation shim");
+  const [shim, fields] = prompt.trimEnd().split("Engram arguments:\n");
+  assert.ok(Buffer.byteLength(shim) < 512, "Pi prompt must remain an invocation shim");
+  // Positional fields are the transport, not more instructions. A single
+  // joined placeholder cannot distinguish a quoted path from two files.
+  const slots = Array.from({ length: 544 }, (_, i) => `$${i + 1}`);
+  assert.deepEqual(fields.split(/[\t\n]/), [...slots, "Overflow: ${@:545}"]);
   assert.match(prompt, /argument-hint: "\[request\]"/);
   assert.match(prompt, /Activate and follow the `okf-engram` skill before making any tool call/);
   assert.match(prompt, /strict `\/engram` invocation/);
-  assert.match(prompt, /pass the exact arguments/);
+  assert.match(prompt, /split at tabs and line\s+breaks only, never spaces/);
   assert.match(prompt, /`SKILL\.md` is the sole authority/);
-  assert.match(prompt, /does not parse or reinterpret/);
-  assert.match(prompt, /Engram request:\s+\$ARGUMENTS/);
-  assert.doesNotMatch(prompt, /\$\{ARGUMENTS\}/);
+  assert.doesNotMatch(prompt, /\$ARGUMENTS|\$@/);
+  assert.match(skill, /Never split a\s+field/);
+  assert.match(skill, /jobs show --job-id JOB_ID --summary/);
+  assert.match(skill, /already-recorded.*no runner command/);
+  assert.match(skill, /--require-worker/);
   assert.doesNotMatch(prompt, /@P|@G|@L|@A|@project|@global|@linked|@all/);
   assert.doesNotMatch(prompt, /--corpus-|aliases|malformed|duplicate|initialized|configured link|Unsupported \/engram route/);
   assert.match(skill, /client invocation shim must activate this skill before tools/i);
@@ -203,7 +210,7 @@ test("Pi prompt is transport-only and portable routing stays in the skill", asyn
   assert.match(skill, /\| `tidy` \| preview `jobs tidy`/);
   assert.match(skill, /Tidy this private job metadata\? yes\/no/);
   assert.match(skill, /`tidy` never changes the OKF bundle, settings, links/);
-  assert.match(skill, /classify its complete\s+argument string against the routing table below before making any tool call/);
+  assert.match(skill, /classify its complete\s+argument list against the routing table below before making any tool call/);
   assert.match(skill, /matching prefix is not a route/);
   assert.match(skill, /`@all`\/`@A` must be the only address/);
   assert.match(skill, /maps to `--corpus-read-set all`/);

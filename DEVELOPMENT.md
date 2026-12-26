@@ -235,6 +235,15 @@ client-local grammar. Contract tests should keep the shim bounded, prove exact
 argument forwarding, and reject product command forms or canonical options in the
 shim itself.
 
+Pi and Roam tokenize quoted arguments before template expansion. `$ARGUMENTS`
+then joins them with spaces and loses file boundaries. `prompts/engram.md` uses
+positional placeholders instead: 34 rows of 16 tab-separated fields, enough for
+256 `--source-resource` pairs and the remaining options. Blank trailing fields
+are padding; the final slice flags overflow instead of silently truncating it.
+Literal tabs, newlines and empty values are outside this template transport.
+The contract test checks every position; the packed smoke test exercises the
+client's real expansion. Do not copy the command grammar into the prompt.
+
 The human grammar uses optional leading knowledge-base addresses. No address means
 project; `@project`/`@P`, `@global`/`@G`, `@NAME`, `@linked`/`@L`, and `@all`/`@A`
 select built-ins, one link, every configured link, or the aggregate all set.

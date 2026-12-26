@@ -125,6 +125,20 @@
     "expect": ["prefers managed background execution", "falls back clearly to foreground ingest when no runner is available", "freezes every project source digest when queued", "creates one batch with three ordered jobs", "reports the batch and all job IDs", "launches one serial queue runner", "returns control without waiting", "shows one running job and later jobs waiting", "checks compact durable results at a later boundary", "supports cancellation and reconciliation"]
   },
   {
+    "name": "quoted file with no console worker",
+    "prompt": "/engram queue \"release notes.md\"",
+    "fixture": "A managed launcher is available but console Pi is not. The project contains release, notes.md and release notes.md.",
+    "reject": ["opens either unrelated file", "saves a job", "claims a worker started"],
+    "expect": ["explains foreground fallback", "ingests only the single file release notes.md"]
+  },
+  {
+    "name": "cancelled duplicate is not new work",
+    "prompt": "/engram queue notes.md",
+    "fixture": "The worker is available. Enqueue returns already-recorded with one cancelled duplicate and no runnerCommand.",
+    "reject": ["launches a runner", "retries the cancelled job", "ingests in the foreground"],
+    "expect": ["reports the existing cancelled job ID and disposition"]
+  },
+  {
     "name": "canonical agent DSL concept search",
     "prompt": "/engram concepts search --corpus-context project --query \"SQLite policy\" --result-limit 5",
     "reject": ["treats typed options as query text", "uses an unlabeled positional query", "searches a global corpus", "loads every concept body"],

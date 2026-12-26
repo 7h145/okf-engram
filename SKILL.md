@@ -16,13 +16,13 @@ concepts; linked knowledge is always read-only.
 ## Strict request preflight
 
 A client invocation shim must activate this skill before tools, identify the input
-as a strict `/engram` invocation, and forward the complete argument string
-unchanged. It must not parse addresses, expand aliases or read sets, duplicate the
+as a strict `/engram` invocation, and preserve the arguments and their
+boundaries. It must not parse addresses, expand aliases or read sets, duplicate the
 routing table or safety policy, or decide whether a route is valid. This portable
 section is the sole authority for those decisions.
 
 When a client identifies input as a strict `/engram` request, classify its complete
-argument string against the routing table below before making any tool call. A
+argument list against the routing table below before making any tool call. A
 matching prefix is not a route. Parse zero or more leading knowledge-base addresses,
 then one complete operation:
 
@@ -55,6 +55,15 @@ configured link remains a member of `@linked` and `@all`: an unknown or unavaila
 link is an explicit retrieval error, never permission to omit it or use another
 knowledge base. Multi-address reads use one composed read set and retain every
 supplying address in results and citations.
+
+The Pi prompt supplies tab- and newline-separated fields after `Engram arguments:`.
+Use each non-padding field as **one argument**, even when it contains spaces.
+For example, `queue` followed by one field `release notes.md` means one file,
+not two. Preserve boundaries for canonical option values too. Join the words of
+free-form questions, statements and search phrases with spaces. Never split a
+field to recover a command or another option. Reject interior empty fields,
+nonempty `Overflow:` and ambiguous transport as invalid routes before using tools.
+Do not guess at missing quotation marks or interpolate arguments into shell code.
 
 This strict grammar applies only when a client identifies a `/engram` invocation.
 Ordinary natural-language requests may activate the skill normally but remain
@@ -646,8 +655,8 @@ node <skill-dir>/scripts/engram.mjs jobs discard-invalid \
 ```
 
 Invalid-job discard holds the worker lock, rejects symlinks, and refuses valid
-or relocated jobs. Tidy also protects jobs with a location mismatch. It cannot bypass normal terminal, reconciliation, or result-acknowledgement
-rules.
+or relocated jobs. Tidy also protects jobs with a location mismatch. Neither
+operation bypasses normal terminal, reconciliation or acknowledgement rules.
 
 For the human `/engram tidy` workflow, first preview the bounded project-wide
 cleanup without a confirmation flag. Even preview acquires write locks and needs
