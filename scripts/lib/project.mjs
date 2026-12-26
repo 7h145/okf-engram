@@ -136,6 +136,8 @@ async function nearestExistingBundle(cwd) {
 }
 
 export async function resolveProject(options = {}) {
+  if (options.projectRoot === "") throw errors.usage("--project-root-path must not be empty");
+  if (options.bundle === "") throw errors.usage("--corpus-bundle-path must not be empty");
   const cwd = path.resolve(options.cwd ?? process.cwd());
 
   if (options.bundle) {

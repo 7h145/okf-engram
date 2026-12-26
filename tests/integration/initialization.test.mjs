@@ -39,6 +39,22 @@ function paths(root) {
 const note = (title = "Test note") =>
   `---\ntype: Note\ntitle: ${title}\ndescription: R2 fixture.\n---\n# Note\n\nBody.\n`;
 
+test("empty target paths never initialize the current project", async (t) => {
+  const cwd = await tempProject(t);
+  for (const options of [
+    ["--corpus-bundle-path", ""],
+    ["--corpus-context", "project", "--project-root-path", ""],
+    ["--corpus-bundle-path", "external", "--project-root-path", ""],
+  ]) {
+    const result = await run(["corpus", "initialize", ...options], { cwd });
+    assert.equal(result.code, 2, result.stderr);
+    assert.equal(JSON.parse(result.stderr).error, "USAGE");
+    assert.deepEqual(await fs.readdir(cwd), []);
+  }
+  const global = await run(["corpus", "locate", "--corpus-context", "global", "--project-root-path", ""], { cwd });
+  assert.equal(global.code, 2, global.stderr);
+});
+
 test("R2 init rejects false, malformed, and incomplete bundle markers without overwrite", async (t) => {
   const cases = [
     ["prose marker", "Not an OKF file.\nExample: okf_version: 0.2\nValuable text.\n"],

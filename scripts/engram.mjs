@@ -430,7 +430,7 @@ async function resolveCorpora(
   if (projectOnly && (corpusContexts.some((value) => value !== "project") || corpusLinkNames.length)) {
     throw errors.usage("This operation is available only in project corpus context");
   }
-  if (!corpusContexts.includes("project") && !corpusLinkNames.length && projectRootPath) {
+  if (!corpusContexts.includes("project") && !corpusLinkNames.length && projectRootPath !== undefined) {
     throw errors.usage("Global corpus context does not accept --project-root-path");
   }
 
@@ -905,7 +905,7 @@ async function main(rawArgs = process.argv.slice(2)) {
       if (corpusContexts.some((value) => !["project", "global"].includes(value))) {
         throw errors.usage("--corpus-context must be project or global");
       }
-      if (!corpusContexts.includes("project") && !corpusLinkNames.length && projectRootPath) {
+      if (!corpusContexts.includes("project") && !corpusLinkNames.length && projectRootPath !== undefined) {
         throw errors.usage("Global-only memory operations do not accept --project-root-path");
       }
       requireNoArguments(args);
