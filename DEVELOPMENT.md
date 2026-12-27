@@ -258,9 +258,12 @@ in a path, query or canonical option value.
 only when initialized. An unavailable link fails either aggregate rather than
 disappearing. The old `global` and `both` prefixes are removed.
 
-`remove CONCEPT_ID` is the sole destructive human shortcut; it accepts exactly one
-project/global address, warns about current-tree-only deletion, asks for yes/no in
-a separate turn, re-reads the concept, and deletes only at the displayed SHA-256.
+`remove CONCEPT_ID` is the only human shortcut that deletes a concept. It
+accepts one project or global address and defaults to the project. Show the
+context, ID, title and SHA-256. Warn that deletion affects only the current
+tree and ask for a yes/no answer in a separate turn. After confirmation,
+re-read the concept and delete only at the displayed SHA-256. If the hash
+changed, ask again.
 
 ## Initialization and project wiring
 
@@ -341,7 +344,8 @@ keeps raw Markdown on stdout and identifies its supplier and hash on stderr.
 
 Aggregate `all` does not select global when it is uninitialized, but it
 does select every configured link, so a broken link still aborts visibly.
-Deprecated concepts are excluded by default.
+`concepts list` includes deprecated concepts. `concepts search` excludes them
+unless `--include-deprecated` is set, so ordinary recall skips them too.
 Generated indexes and private state are not searched as concepts.
 
 Before a semantic write, the agent searches for related knowledge and integrates

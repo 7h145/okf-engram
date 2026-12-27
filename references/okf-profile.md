@@ -38,11 +38,15 @@ Use `sources[].resource` with an opaque
 excerpt in the body. Never copy a whole transcript.
 
 The project corpus accepts explicit and policy-gated inferred Memory alongside
-other concept types. The global corpus is stricter: every concept must be
-`type: Memory`, use `capture: explicit`, include at least one URN source, and omit
-file/URL sources plus digest, Git, and selector artifact metadata. This profile is
-enforced during global initialization, validation, creation, and replacement.
-Unknown fields are otherwise preserved.
+other concept types. Every concept in the global corpus must:
+
+- have an ID of the form `memories/<slug>`;
+- use `type: Memory` and `capture: explicit`;
+- cite at least one URN source; and
+- omit file and URL sources, digests, Git identities and selectors.
+
+Engram checks these rules during global initialization, validation, creation
+and replacement. It preserves other unknown fields.
 
 ## Source resources
 

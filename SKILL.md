@@ -474,12 +474,14 @@ supplying knowledge base. Preserve `corpusContext` and `corpusLinkName` on every
 linked result and citation. Equal IDs in different contexts or links are distinct.
 Use selectors in the requested order; that order breaks score ties before the
 result limit. Search includes Memory and every other concept type in project
-and linked contexts. Global permits only explicit Memory. Exclude deprecated
-concepts unless `--include-deprecated` is explicit. A selected but missing or
-invalid knowledge base fails the operation. The sole absence rule is aggregate `all`, which
-never selects global when it is uninitialized; it still selects every configured
-link, including one whose target has become unavailable. Never silently drop an
-explicit selection or configured link.
+and linked contexts. Global permits only explicit Memory. `concepts list`
+includes deprecated concepts. `concepts search` excludes them unless
+`--include-deprecated` is explicit.
+
+A selected but missing or invalid knowledge base fails the operation. The only
+exception is that `all` skips global memory if it is uninitialized. It still
+selects every configured link, including one whose target has become
+unavailable. Never silently drop an explicit selection or configured link.
 
 For diagnostic `concepts list` and `sources list|check|inventory`, always check
 `incomplete` and `issues`. If coverage is incomplete, report that first, identify

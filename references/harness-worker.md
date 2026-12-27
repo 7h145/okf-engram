@@ -19,9 +19,9 @@ paths or source text into a shell command. Use the same absolute helper path,
   foreground. Work serially, never in parallel across partitions.
 - Any terminal state: record the compact outcome, not a success assumption.
   Repeat the claim to skip this job and check the remaining authorized IDs.
-- `LOCK_TIMEOUT`: another worker may be active. Leave queued work intact and
-  report the contention. On any other command error, stop and report the code;
-  never switch to a different worker, project or foreground execution.
+- If `jobs claim` fails, stop and report the code. `LOCK_TIMEOUT` can mean another
+  worker is active. Leave queued work intact. Never switch workers, projects
+  or execution modes.
 
 The deadline covers the entire attempt. Stop on cancellation, expiry, consent
 revocation or a stale attempt. Do not resume after losing ownership. Guarded
@@ -53,10 +53,28 @@ node <helper> jobs write --corpus-context project --project-root-path <root> \
   --document-file-path <draft> [--expected-current-sha256 <draft-base-hash>]
 ```
 
-Verify persisted concepts with `concepts read` and run `corpus validate`. On a
-conflict or partial failure, do not repeat synthesis. If you still own the
-attempt, account for failures in the report or finish without a report rather
-than claim success. Remove temporary drafts and captures.
+Verify persisted concepts with `concepts read` and run `corpus validate`.
+Remove temporary drafts and captures on every exit path.
+
+## Handling failures
+
+If extraction fails for one verified artifact, record it as `unreadable` and
+continue with independent artifacts. A changed source is not an extraction
+failure: stop processing the job and report the drift.
+
+If `jobs write` or a required search, read or validation fails, **stop writing
+for this attempt** and report the code. Do not repeat synthesis or continue
+with independent writes as you might in the foreground.
+
+- `WRITE_CONFLICT`: do not retry with a newer hash. For artifact ingest, record
+  the target as `conflicted`.
+- `PERSISTED_INDEX_STALE`: the concept was saved. Record its ID and hash and
+  flag the index problem for review. Do not repeat the write or run a repair.
+
+If you still own the attempt, report the actual outcomes and call `jobs finish`.
+Finish without a report rather than invent coverage or a reason to discard a
+memory. If ownership is lost or uncertain, stop without writing a report or
+calling `jobs finish`.
 
 ## Report and finish
 
@@ -78,8 +96,9 @@ Cover each requested resource exactly once. `cited` requires actual concept
 IDs with matching frontmatter provenance and footnotes. For `excluded` or
 `unreadable` use an empty `conceptIds` and a short `note`. Report created or
 updated outcomes with the exact returned hashes. `unchanged`, `conflicted` and
-`failed` describe other outcomes. Limit outcomes to 100 and warnings to 50
-strings of at most 1,000 characters each.
+`failed` describe other outcomes. A `conflicted` or `failed` outcome prevents
+the job from completing successfully, even if other writes succeeded. Limit
+outcomes to 100 and warnings to 50 strings of at most 1,000 characters each.
 
 For inference, replace `coverage` with a `candidate` object. Include `status`,
 `conceptIds` and a concise, nonempty `note` (at most 1,000 characters). For
@@ -97,7 +116,10 @@ node <helper> jobs finish --corpus-context project --project-root-path <root> \
   --job-id <id> --job-attempt <attempt>
 ```
 
-A successful command is not necessarily a completed job. Record its state,
-then repeat the **same** claim command for the next partition until `idle`.
+If `jobs finish` fails, stop and report the code. Otherwise record the returned
+job state, even if it is `failed` or `needs-review`. A successful command does
+not imply a successful job. Repeat the **same** claim command for the next
+partition until `idle`.
+
 Return only job IDs, states, change counts and short operational reason codes.
 Never paste inputs, tool output, reports or transcripts into the parent session.

@@ -20,8 +20,8 @@ It lives with the project in `.agents/data/okf-engram/bundle/` and remains
 inspectable with ordinary file and Git tools.
 
 Engram aims to be a portable Agent Skill. The examples below use
-[Pi](https://pi.dev/) because that is the currently tested target; operation in
-other Agent Skills clients is intended but not yet tested.
+[console Pi](https://pi.dev/) and Pi Roam. Other Agent Skills clients haven't
+been tested yet.
 
 ## Why this exists
 
@@ -49,7 +49,8 @@ Engram can:
 - process larger sets of documents in the background;
 - notice when source files have changed and, when Git allows it, reopen the exact
   version used as evidence;
-- safely coordinate several agents using the same knowledge base; and
+- let several agents share a knowledge base without silently overwriting each
+  other's edits; and
 - accept project-memory suggestions from optional agent-client add-ons while
   preserving your settings and safety rules.
 
@@ -69,13 +70,33 @@ programs, so review third-party skills before installing them. Engram starts no
 daemon and changes project instructions only when you explicitly ask it to wire
 the project.
 
-The `pi install` examples below are for **console Pi**. Pi Roam discovers
-skills and prompts separately. For a reviewed checkout with `npm ci` already
-run, expose the skill directory under `~/.config/pi/skills/okf-engram` and
-`prompts/engram.md` under `~/.config/pi/prompts/engram.md` on the machine
-where the session works. Check both entries in Roam's settings.
+**This README describes `main`.** If you install v0.3.1, follow the
+[release instructions](https://github.com/7h145/okf-engram/blob/v0.3.1/README.md).
+That version uses addresses such as `@P` instead of `P:` and needs console Pi
+for background jobs.
 
-### Pi example: install from GitHub
+### Pi Roam
+
+Roam loads the skill and the `/engram` prompt separately. For a first install
+on the machine where your session runs, use Git and npm to install both from
+one checkout. You don't need console Pi.
+
+```bash
+pi_dir="$HOME/.config/pi"
+mkdir -p "$pi_dir/skills" "$pi_dir/prompts" &&
+  git clone https://github.com/7h145/okf-engram.git "$pi_dir/skills/okf-engram" &&
+  npm ci --omit=dev --prefix "$pi_dir/skills/okf-engram" &&
+  ln -s ../skills/okf-engram/prompts/engram.md "$pi_dir/prompts/engram.md"
+```
+
+In the session's settings, look for `okf-engram` under **Skills** and `engram`
+under **Prompt templates**. If one is missing, check that **Home folder skills**
+or **Home folder templates** is enabled there.
+
+Send `/engram help` in the chat. You should see a command list with `P:` for
+project knowledge and `G:` for global memory.
+
+### Console Pi: install from GitHub
 
 Install the Git package globally with:
 
@@ -84,14 +105,14 @@ pi install git:github.com/7h145/okf-engram
 ```
 
 Pi clones Git packages and installs their npm dependencies. The command above
-follows the repository's default branch; append a reviewed tag such as
-`@v0.3.1` if you prefer a pinned release.
+follows `main`. To pin a release, append its tag to the package name, for
+example `@v0.3.1`, and follow the instructions for that release.
 
 Start or restart Pi in the project where you want to use Engram. The package adds
 the strict `/engram` prompt command; Pi can also activate the skill from an
 ordinary request.
 
-### Pi example: local checkout
+### Console Pi: local checkout
 
 Pi does not install dependencies for local-path packages. For a reviewed local
 checkout:
@@ -103,6 +124,10 @@ pi install /path/to/okf-engram
 ```
 
 ### Updates and compatibility
+
+Update the skill and the prompt together. Let active jobs finish before
+switching versions so old and new workers don't run against the same
+knowledge base at the same time.
 
 Starting with v0.3.1, Engram treats its documented human commands and valid
 on-disk managed state as compatibility-sensitive. Updates should preserve familiar
@@ -118,11 +143,9 @@ Follow the skill-loading and invocation documentation for your agent harness. On
 loaded, an agent can activate `okf-engram` when a request involves project
 knowledge, prior rationale, artifact ingest, or explicit memory.
 
-For the [Pi coding agent](https://pi.dev/), see the
-[skills documentation](https://pi.dev/docs/latest/skills). The examples below use
-Pi's `/engram` prompt command.
+The examples below use the `/engram` prompt in console Pi and Pi Roam.
 
-### Pi example: a first session
+### A first session
 
 Engram does not create anything merely because the skill is installed. Initialize
 the knowledge base deliberately from the intended project directory:
@@ -143,7 +166,7 @@ optional snippet:
 /.agents/run/
 ```
 
-**Before the first write**, decide what belongs in Git. Those two rules cover
+**Before adding knowledge**, decide what belongs in Git. Those two rules cover
 jobs and runtime files only. Normally also ignore the project's policy and local
 links (which include absolute paths):
 
@@ -173,6 +196,8 @@ Explicit remember and recall work while automatic memory is off. You can also as
 normally—“remember why we chose SQLite” or “what did we decide about the
 cache?”—when a slash command would just get in the way.
 
+### Choosing a knowledge base
+
 To select a knowledge base, put its address **before** the command. End each
 address with a colon, then a space. Without an address Engram uses only the
 current project:
@@ -184,46 +209,62 @@ current project:
 /engram P: G: recall which status conventions apply here?
 ```
 
-`P:` means project knowledge and `G:` means global memory. Multiple addresses form
-an explicit read set. Named links get their own `NAME:` address, as shown below.
+`P:` means project knowledge and `G:` means global memory. Use both to search
+across them. Named links get their own `NAME:` address, as shown below.
 Only leading addresses count: `/engram find G: database` searches the project
 for the words after `find`.
 
 Older `@` addresses still work as plain text. Prefer the colon form in clients
 such as Roam that can turn `@` into a mention before Engram sees it.
 
-Only select documents you can share with your configured model provider.
-Guarded mode limits what Engram retains, not what the model can read.
-To request background compilation:
+### Adding documents
+
+**Choose only files you can share with your model provider.** Guarded mode
+limits what Engram retains, not what the model can read. A background agent's
+transcript may include source text. Engram can use that agent only if your
+client limits access and retention at least as strictly as it does for the
+main conversation.
+
+Use `/engram ingest README.md` to process a file in the current conversation.
+To keep working while Engram reads a set of documents, request a background
+job and check its progress:
 
 ```text
 /engram queue README.md docs/architecture.md docs/runbook.md
 /engram jobs
 ```
 
-Engram uses your agent client's background worker. If none is suitable, `queue`
-explains the switch and ingests the files in the foreground without creating a
-job. No separate console Pi installation is needed. A worker transcript can be
-inspectable under the same access and retention limits as the main conversation.
-Guarded mode does not redact the source before the worker reads it.
+You can queue up to 256 files at once. Engram groups them into jobs of up to
+16 files each. Several agents can share a project knowledge base, but only
+one background job runs there at a time. If two agents edit the same concept,
+Engram rejects the outdated edit so the agent can reconcile the changes.
 
-Engram keeps job status, cancellation and verified results. An existing batch
-may return previous results rather than scheduling new work. If the worker
-cannot start after enqueue, inspect `/engram jobs` before doing anything else;
-use `/engram cancel JOB_ID` to stop unwanted work. `/engram tidy` previews and,
-after confirmation, removes completed or broken private job metadata. It never
-changes knowledge, source files or your client's transcripts.
+- **Before creating a job**, Engram checks whether your client can provide a
+  suitable background agent. If not, it explains why and processes the files
+  in the current conversation instead.
+- **After Engram accepts a job**, it may stay **waiting** if another job is
+  running or the background agent can't start. Check `/engram jobs` and ask
+  your agent to start the waiting jobs by ID when possible. Submitting the
+  same files again may just return earlier results.
+- Use `/engram cancel JOB_ID` to stop unwanted work. Cancellation doesn't undo
+  changes already saved.
+
+Engram keeps job status and verified results. `/engram tidy` previews which
+completed or broken job records it can remove and asks for confirmation. It
+leaves knowledge, source files and your client's transcripts alone.
+
 After a project move, jobs tied to the old location are protected and skipped.
 Use `/engram jobs` to see which ones need attention. Restore the original
 location or reconcile them manually; Engram won't replay them elsewhere.
 
-### Pi example: everyday use
+### Everyday use
 
 ```text
 /engram                         knowledge-base status
 /engram recall QUESTION         answer from retained knowledge
 /engram remember STATEMENT      retain established project knowledge
-/engram queue FILE...           ingest documents in the background
+/engram ingest FILE...          process documents in this conversation
+/engram queue FILE...           request background processing
 /engram ls                      browse concepts
 /engram find WORDS              search concepts
 /engram show CONCEPT_ID         read one concept
@@ -235,12 +276,16 @@ location or reconcile them manually; Engram won't replay them elsewhere.
 
 Quote each argument that contains spaces: `/engram queue "release notes.md"`
 selects one file, whereas `/engram queue release notes.md` selects two. Use
-ordinary conversation for literal tabs, line breaks or empty arguments. If you
-update a separately installed prompt, keep it in sync with the skill.
+ordinary conversation for literal tabs, line breaks or empty arguments.
 
-The same address prefixes work with browsing and retrieval commands. `/engram
---help` shows the canonical agent interface. The slash grammar is intentionally
-strict; ask the agent normally for free-form work outside it.
+Use `/engram find SQLite` to list keyword matches or
+`/engram recall Why did we choose SQLite?` to ask your agent to explain the
+decision from the relevant concepts. `ls` includes deprecated concepts;
+`find` and `recall` skip them by default.
+
+The same address prefixes work with browsing and retrieval commands.
+`/engram --help` shows the full agent interface. The slash grammar is
+intentionally strict; ask the agent normally for free-form work outside it.
 
 Optional `/engram wire` adds a short reminder after the project's own `AGENTS.md`
 instructions so later agents know when to use the skill. Initialization never does
@@ -276,11 +321,13 @@ may configure at most 32 links.
 
 Global memory is for memories you deliberately state, not for project documents.
 Engram never copies project memories into it or adds global memories on its own.
-If any explicitly selected knowledge base is unavailable, Engram reports it rather
-than silently substituting another one. Containerized or otherwise
-ephemeral clients must persist the resolved
-`okf-engram/` XDG application directory—or a broader XDG data root according to
-the harness's mount policy; Engram does not create or manage container mounts.
+If a knowledge base you select is unavailable, Engram reports it rather than
+silently substituting another one.
+
+**If you work in a disposable container**, make sure your global memory survives
+when you replace it. Keep `~/.local/share/okf-engram/` on persistent storage,
+or `$XDG_DATA_HOME/okf-engram/` if you set `XDG_DATA_HOME`. Engram doesn't
+configure mounts for you.
 
 ## How it works
 
